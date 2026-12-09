@@ -530,3 +530,81 @@ export function CategoriasModal({
     </Dialog>
   );
 }
+
+/* ---------------- Confirmar devolução ---------------- */
+
+export function DevolucaoModal({
+  open,
+  onOpenChange,
+  titulo,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  titulo: string;
+  onConfirm: (comProblema: boolean, nota: string) => Promise<string | null>;
+}) {
+  const [problema, setProblema] = useState<boolean | null>(null);
+  const [nota, setNota] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setProblema(null);
+      setNota("");
+    }
+  }, [open]);
+
+  async function confirmar() {
+    if (problema === null) return toast.error("Informe se voltou com problema ou não.");
+    if (problema && !nota.trim()) return toast.error("Descreva o problema (dano, falta de peça...).");
+    setSaving(true);
+    const err = await onConfirm(problema, nota.trim());
+    setSaving(false);
+    if (err) return toast.error(err);
+    toast.success(problema ? "Devolução com problema registrada." : "Devolução registrada.");
+    onOpenChange(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Confirmar devolução</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">{titulo}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="button" variant={problema === false ? "default" : "outline"} onClick={() => setProblema(false)}>
+            Voltou tudo certo
+          </Button>
+          <Button
+            type="button"
+            variant={problema === true ? "destructive" : "outline"}
+            onClick={() => setProblema(true)}
+          >
+            Voltou com problema
+          </Button>
+        </div>
+        {problema !== null && (
+          <div className="space-y-1.5">
+            <Label>{problema ? "O que aconteceu? (obrigatório)" : "Observação (opcional)"}</Label>
+            <Textarea
+              value={nota}
+              onChange={(e) => setNota(e.target.value)}
+              rows={3}
+              placeholder={problema ? "Ex.: 2 balões estourados, tenda com a lona rasgada" : ""}
+            />
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancelar
+          </Button>
+          <Button type="button" disabled={saving || problema === null} onClick={confirmar}>
+            Confirmar devolução
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

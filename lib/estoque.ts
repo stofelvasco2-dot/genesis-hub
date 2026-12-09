@@ -123,6 +123,13 @@ export function ocupaEstoque(a: EstAlocacao, item: EstItem) {
   return a.status === "reservado" || a.status === "retirado";
 }
 
+/** Item retirado e ainda não devolvido continua ocupado até voltar (mesmo após a data fim). */
+export function fimEfetivo(a: EstAlocacao) {
+  if (a.status !== "retirado") return a.data_fim;
+  const hoje = hojeISO();
+  return a.data_fim > hoje ? a.data_fim : hoje;
+}
+
 /** Quantidade comprometida do item dentro de um período. */
 export function quantidadeComprometida(
   item: EstItem,
@@ -137,7 +144,7 @@ export function quantidadeComprometida(
         a.item_id === item.id &&
         a.id !== ignorarId &&
         ocupaEstoque(a, item) &&
-        periodosSobrepoem(a.data_inicio, a.data_fim, ini, fim)
+        periodosSobrepoem(a.data_inicio, fimEfetivo(a), ini, fim)
     )
     .reduce((s, a) => s + a.quantidade, 0);
 }

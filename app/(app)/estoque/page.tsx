@@ -43,7 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CategoriasModal, EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
+import { CategoriasModal, DevolucaoModal, EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
 import { cn } from "@/lib/utils";
 
 type Aba = "geral" | "agenda" | "itens" | "historico";
@@ -69,6 +69,7 @@ export default function EstoquePage() {
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
   const [catModal, setCatModal] = useState(false);
+  const [devolver, setDevolver] = useState<EstAlocacao | null>(null);
   const [itemModal, setItemModal] = useState<{ open: boolean; item: EstItem | null }>({ open: false, item: null });
   const [eventoModal, setEventoModal] = useState<{ open: boolean; evento?: EstEvento | null; itemId?: string }>({ open: false });
   const [movItem, setMovItem] = useState<EstItem | null>(null);
@@ -124,22 +125,9 @@ export default function EstoquePage() {
           </>
         )}
         {a.status === "retirado" && item?.tipo === "duravel" && (
-          <>
-            <Button size="sm" variant="outline" onClick={() => acao(est.mudarStatus(a, "devolvido"), "Devolução registrada.")}>
-              Devolver
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="text-red-500"
-              onClick={() => {
-                const nota = window.prompt("Descreva o problema (dano, falta...):");
-                if (nota) acao(est.mudarStatus(a, "problema", nota), "Devolução com problema registrada.");
-              }}
-            >
-              Com problema
-            </Button>
-          </>
+          <Button size="sm" variant="outline" onClick={() => setDevolver(a)}>
+            Devolver
+          </Button>
         )}
         {podeGerir && (
           <Button
@@ -586,6 +574,12 @@ export default function EstoquePage() {
         onAdd={est.adicionarCategoria}
         onRename={est.renomearCategoria}
         onDelete={est.excluirCategoria}
+      />
+      <DevolucaoModal
+        open={!!devolver}
+        onOpenChange={(o) => !o && setDevolver(null)}
+        titulo={devolver ? `${itemById.get(devolver.item_id)?.nome ?? "Item"} × ${devolver.quantidade} — ${devolver.evento}` : ""}
+        onConfirm={(problema, nota) => est.mudarStatus(devolver!, problema ? "problema" : "devolvido", nota || undefined)}
       />
       <MovimentoModal
         open={!!movItem}
