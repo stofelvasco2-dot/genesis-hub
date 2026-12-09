@@ -30,7 +30,6 @@ import { useStore } from "@/lib/store";
 import {
   EstAlocacao,
   EstEvento,
-  CATEGORIAS_ESTOQUE,
   EstItem,
   MOV_LABEL,
   STATUS_COLOR,
@@ -44,7 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
+import { CategoriasModal, EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
 import { cn } from "@/lib/utils";
 
 type Aba = "geral" | "agenda" | "itens" | "historico";
@@ -69,6 +68,7 @@ export default function EstoquePage() {
   const [aba, setAba] = useState<Aba>("geral");
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
+  const [catModal, setCatModal] = useState(false);
   const [itemModal, setItemModal] = useState<{ open: boolean; item: EstItem | null }>({ open: false, item: null });
   const [eventoModal, setEventoModal] = useState<{ open: boolean; evento?: EstEvento | null; itemId?: string }>({ open: false });
   const [movItem, setMovItem] = useState<EstItem | null>(null);
@@ -86,10 +86,12 @@ export default function EstoquePage() {
     (i) => i.ativo && i.estoque_minimo > 0 && disponivelHoje(i, est.alocacoes) <= i.estoque_minimo
   );
 
-  const categorias = useMemo(
-    () => Array.from(new Set([...CATEGORIAS_ESTOQUE, ...est.itens.map((i) => i.categoria)])).sort((a, b) => a.localeCompare(b)),
-    [est.itens]
-  );
+  const categorias = est.categorias;
+  const contagemCat = useMemo(() => {
+    const m: Record<string, number> = {};
+    est.itens.forEach((i) => (m[i.categoria] = (m[i.categoria] || 0) + 1));
+    return m;
+  }, [est.itens]);
   const categoriasEmUso = useMemo(
     () => Array.from(new Set(est.itens.map((i) => i.categoria))).sort((a, b) => a.localeCompare(b)),
     [est.itens]
@@ -447,6 +449,9 @@ export default function EstoquePage() {
                 {c}
               </Button>
             ))}
+            <Button size="sm" variant="ghost" onClick={() => setCatModal(true)}>
+              Gerenciar categorias
+            </Button>
           </div>
           <div className="border rounded-md bg-card">
             <Table>
@@ -559,6 +564,7 @@ export default function EstoquePage() {
         onOpenChange={(o) => setItemModal((s) => ({ ...s, open: o }))}
         item={itemModal.item}
         categorias={categorias}
+        onGerenciarCategorias={() => setCatModal(true)}
         onSave={est.salvarItem}
       />
       <EventoFormModal
@@ -571,6 +577,15 @@ export default function EstoquePage() {
         itemInicial={eventoModal.itemId}
         onCriar={est.criarEvento}
         onAdicionar={est.adicionarLinhas}
+      />
+      <CategoriasModal
+        open={catModal}
+        onOpenChange={setCatModal}
+        categorias={categorias}
+        contagem={contagemCat}
+        onAdd={est.adicionarCategoria}
+        onRename={est.renomearCategoria}
+        onDelete={est.excluirCategoria}
       />
       <MovimentoModal
         open={!!movItem}

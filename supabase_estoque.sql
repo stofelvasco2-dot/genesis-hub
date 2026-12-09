@@ -95,3 +95,21 @@ ALTER TABLE est_eventos ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "est_eventos_all" ON est_eventos;
 CREATE POLICY "est_eventos_all" ON est_eventos
     FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- ============================================================
+-- Categorias configuráveis
+-- ============================================================
+CREATE TABLE IF NOT EXISTS est_categorias (
+    nome text PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO est_categorias (nome) VALUES
+    ('Banner / Lona'), ('Tenda / Estrutura'), ('Brinde'), ('Material impresso'),
+    ('Equipamento'), ('Uniforme'), ('Mobiliário'), ('Outros')
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE est_categorias ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "est_categorias_all" ON est_categorias;
+CREATE POLICY "est_categorias_all" ON est_categorias
+    FOR ALL TO authenticated USING (true) WITH CHECK (true);

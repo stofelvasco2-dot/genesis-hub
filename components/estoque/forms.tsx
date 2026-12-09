@@ -30,16 +30,18 @@ export function ItemFormModal({
   onOpenChange,
   item,
   categorias,
+  onGerenciarCategorias,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   item?: EstItem | null;
   categorias: string[];
+  onGerenciarCategorias: () => void;
   onSave: (dados: Partial<EstItem> & { nome: string }, id?: string) => Promise<string | null>;
 }) {
   const [nome, setNome] = useState("");
-  const [categoria, setCategoria] = useState(CATEGORIAS_ESTOQUE[0]);
+  const [categoria, setCategoria] = useState("");
   const [tipo, setTipo] = useState<TipoItem>("duravel");
   const [qtd, setQtd] = useState("0");
   const [min, setMin] = useState("0");
@@ -50,7 +52,7 @@ export function ItemFormModal({
   useEffect(() => {
     if (!open) return;
     setNome(item?.nome ?? "");
-    setCategoria(item?.categoria ?? CATEGORIAS_ESTOQUE[0]);
+    setCategoria(item?.categoria ?? categorias[0] ?? "Outros");
     setTipo(item?.tipo ?? "duravel");
     setQtd(String(item?.quantidade_total ?? 0));
     setMin(String(item?.estoque_minimo ?? 0));
@@ -94,18 +96,19 @@ export function ItemFormModal({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label>Categoria</Label>
-              <Input
-                list="est-categorias"
-                value={categoria}
-                onChange={(e) => setCategoria(e.target.value)}
-                placeholder="Escolha ou digite uma nova"
-              />
-              <datalist id="est-categorias">
+              <div className="flex items-center justify-between">
+                <Label>Categoria</Label>
+                <button type="button" className="text-xs text-primary hover:underline" onClick={onGerenciarCategorias}>
+                  Gerenciar
+                </button>
+              </div>
+              <select className={selectCls} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
                 {categorias.map((c) => (
-                  <option key={c} value={c} />
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
             <div className="space-y-1.5">
               <Label>Tipo</Label>
@@ -424,6 +427,105 @@ export function MovimentoModal({
             </Button>
           </div>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ---------------- Gerenciar categorias ---------------- */
+
+export function CategoriasModal({
+  open,
+  onOpenChange,
+  categorias,
+  contagem,
+  onAdd,
+  onRename,
+  onDelete,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  categorias: string[];
+  contagem: Record<string, number>;
+  onAdd: (nome: string) => Promise<string | null>;
+  onRename: (antigo: string, novo: string) => Promise<string | null>;
+  onDelete: (nome: string) => Promise<string | null>;
+}) {
+  const [novo, setNovo] = useState("");
+  const [editando, setEditando] = useState<string | null>(null);
+  const [valor, setValor] = useState("");
+
+  async function run(p: Promise<string | null>, ok: string) {
+    const err = await p;
+    if (err) toast.error(err);
+    else toast.success(ok);
+    return !err;
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Categorias</DialogTitle>
+        </DialogHeader>
+        <form
+          className="flex gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await run(onAdd(novo), "Categoria criada.")) setNovo("");
+          }}
+        >
+          <Input value={novo} onChange={(e) => setNovo(e.target.value)} placeholder="Nova categoria (ex.: Balões)" />
+          <Button type="submit">
+            <Plus className="w-4 h-4 mr-1" /> Criar
+          </Button>
+        </form>
+        <ul className="divide-y rounded-md border">
+          {categorias.map((c) => (
+            <li key={c} className="flex items-center gap-2 p-2 text-sm">
+              {editando === c ? (
+                <form
+                  className="flex flex-1 gap-2"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (await run(onRename(c, valor), "Categoria renomeada.")) setEditando(null);
+                  }}
+                >
+                  <Input autoFocus value={valor} onChange={(e) => setValor(e.target.value)} className="h-8" />
+                  <Button type="submit" size="sm">
+                    Salvar
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditando(null)}>
+                    Cancelar
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <span className="flex-1">{c}</span>
+                  <span className="text-xs text-muted-foreground">{contagem[c] ?? 0} item(ns)</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setEditando(c);
+                      setValor(c);
+                    }}
+                  >
+                    Renomear
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    title="Excluir"
+                    onClick={() => window.confirm(`Excluir a categoria "${c}"?`) && run(onDelete(c), "Categoria excluída.")}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
       </DialogContent>
     </Dialog>
   );

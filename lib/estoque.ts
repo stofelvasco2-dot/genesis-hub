@@ -163,6 +163,7 @@ export function useEstoque(userId?: string) {
   const [itens, setItens] = useState<EstItem[]>([]);
   const [alocacoes, setAlocacoes] = useState<EstAlocacao[]>([]);
   const [eventos, setEventos] = useState<EstEvento[]>([]);
+  const [catsDb, setCatsDb] = useState<string[]>([]);
   const [movs, setMovs] = useState<EstMov[]>([]);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -173,11 +174,12 @@ export function useEstoque(userId?: string) {
       setLoading(false);
       return;
     }
-    const [i, a, m, ev] = await Promise.all([
+    const [i, a, m, ev, cat] = await Promise.all([
       supabase.from("est_itens").select("*").order("nome"),
       supabase.from("est_alocacoes").select("*").order("data_inicio"),
       supabase.from("est_movimentacoes").select("*").order("created_at", { ascending: false }).limit(300),
       supabase.from("est_eventos").select("*").order("data_inicio"),
+      supabase.from("est_categorias").select("nome").order("nome"),
     ]);
     const firstErr = i.error || a.error || m.error || ev.error;
     if (firstErr) {
@@ -192,6 +194,8 @@ export function useEstoque(userId?: string) {
       setAlocacoes((a.data as EstAlocacao[]) || []);
       setMovs((m.data as EstMov[]) || []);
       setEventos((ev.data as EstEvento[]) || []);
+      // Se a tabela de categorias ainda não existir, cai nas categorias padrão.
+      setCatsDb(cat.error ? [] : ((cat.data as { nome: string }[]) || []).map((c) => c.nome));
     }
     setLoading(false);
   }, []);
@@ -323,6 +327,50 @@ export function useEstoque(userId?: string) {
     return null;
   }
 
+  /** Lista final de categorias: as cadastradas + as já usadas por itens (+ padrão se a tabela não existe). */
+  const categorias = Array.from(
+    new Set([...(catsDb.length ? catsDb : CATEGORIAS_ESTOQUE), ...itens.map((i) => i.categoria)])
+  ).sort((a, b) => a.localeCompare(b));
+
+  async function adicionarCategoria(nome: string): Promise<string | null> {
+    if (!supabase) return "Supabase não configurado.";
+    const n = nome.trim();
+    if (!n) return "Digite o nome da categoria.";
+    if (categorias.some((c) => c.toLowerCase() === n.toLowerCase())) return "Essa categoria já existe.";
+    const { error } = await supabase.from("est_categorias").insert([{ nome: n }]);
+    if (error)
+      return error.code === "42P01" || error.message.includes("does not exist")
+        ? "Rode o supabase_estoque.sql atualizado no Supabase para habilitar as categorias."
+        : error.message;
+    await refresh();
+    return null;
+  }
+
+  async function excluirCategoria(nome: string): Promise<string | null> {
+    if (!supabase) return "Supabase não configurado.";
+    const emUso = itens.filter((i) => i.categoria === nome).length;
+    if (emUso > 0) return `Não dá para excluir: ${emUso} item(ns) usam "${nome}". Mude a categoria deles antes.`;
+    const { error } = await supabase.from("est_categorias").delete().eq("nome", nome);
+    if (error) return error.message;
+    await refresh();
+    return null;
+  }
+
+  async function renomearCategoria(antigo: string, novo: string): Promise<string | null> {
+    if (!supabase) return "Supabase não configurado.";
+    const n = novo.trim();
+    if (!n) return "Digite o novo nome.";
+    if (n === antigo) return null;
+    if (categorias.some((c) => c.toLowerCase() === n.toLowerCase())) return "Já existe uma categoria com esse nome.";
+    const { error: e1 } = await supabase.from("est_categorias").upsert([{ nome: n }]);
+    if (e1) return e1.message;
+    const { error: e2 } = await supabase.from("est_itens").update({ categoria: n }).eq("categoria", antigo);
+    if (e2) return e2.message;
+    await supabase.from("est_categorias").delete().eq("nome", antigo);
+    await refresh();
+    return null;
+  }
+
   async function excluirEvento(id: string): Promise<string | null> {
     if (!supabase) return "Supabase não configurado.";
     const { error } = await supabase.from("est_eventos").delete().eq("id", id);
@@ -372,6 +420,10 @@ export function useEstoque(userId?: string) {
     itens,
     alocacoes,
     eventos,
+    categorias,
+    adicionarCategoria,
+    excluirCategoria,
+    renomearCategoria,
     movs,
     loading,
     erro,
