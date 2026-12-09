@@ -1,0 +1,558 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+} from "date-fns";
+import { ptBR } from "date-fns/locale";
+import {
+  AlertTriangle,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  History,
+  Package,
+  Pencil,
+  Plus,
+  Trash2,
+  ArrowLeftRight,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useStore } from "@/lib/store";
+import {
+  EstAlocacao,
+  EstEvento,
+  EstItem,
+  MOV_LABEL,
+  STATUS_COLOR,
+  STATUS_LABEL,
+  disponivelHoje,
+  estaAtrasada,
+  hojeISO,
+  useEstoque,
+} from "@/lib/estoque";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
+import { cn } from "@/lib/utils";
+
+type Aba = "geral" | "agenda" | "itens" | "historico";
+
+const ABAS: { id: Aba; label: string; icon: any }[] = [
+  { id: "geral", label: "Visão geral", icon: Package },
+  { id: "agenda", label: "Agenda", icon: CalendarDays },
+  { id: "itens", label: "Itens", icon: Package },
+  { id: "historico", label: "Histórico", icon: History },
+];
+
+const fmt = (d: string) => format(parseISO(d), "dd/MM/yyyy", { locale: ptBR });
+const periodo = (a: EstAlocacao) =>
+  a.data_inicio === a.data_fim ? fmt(a.data_inicio) : `${fmt(a.data_inicio)} → ${fmt(a.data_fim)}`;
+
+export default function EstoquePage() {
+  const { users, currentUser } = useStore();
+  const est = useEstoque(currentUser?.id);
+  const podeGerir = currentUser?.role === "Admin" || currentUser?.role === "Gestor";
+
+  const [aba, setAba] = useState<Aba>("geral");
+  const [busca, setBusca] = useState("");
+  const [itemModal, setItemModal] = useState<{ open: boolean; item: EstItem | null }>({ open: false, item: null });
+  const [eventoModal, setEventoModal] = useState<{ open: boolean; evento?: EstEvento | null; itemId?: string }>({ open: false });
+  const [movItem, setMovItem] = useState<EstItem | null>(null);
+  const [mes, setMes] = useState(new Date());
+
+  const itemById = useMemo(() => new Map(est.itens.map((i) => [i.id, i])), [est.itens]);
+  const hoje = hojeISO();
+
+  const comQuem = est.alocacoes.filter((a) => a.status === "retirado");
+  const atrasadas = comQuem.filter(estaAtrasada);
+  const proximas = est.alocacoes
+    .filter((a) => a.status === "reservado" && a.data_fim >= hoje)
+    .sort((a, b) => a.data_inicio.localeCompare(b.data_inicio));
+  const estoqueBaixo = est.itens.filter(
+    (i) => i.ativo && i.estoque_minimo > 0 && disponivelHoje(i, est.alocacoes) <= i.estoque_minimo
+  );
+
+  const itensFiltrados = est.itens.filter((i) =>
+    `${i.nome} ${i.categoria} ${i.local_armazenamento ?? ""}`.toLowerCase().includes(busca.toLowerCase())
+  );
+
+  async function acao(p: Promise<string | null>, ok: string) {
+    const err = await p;
+    if (err) toast.error(err);
+    else toast.success(ok);
+  }
+
+  function AcoesAlocacao({ a }: { a: EstAlocacao }) {
+    const item = itemById.get(a.item_id);
+    return (
+      <div className="flex flex-wrap gap-1.5 justify-end">
+        {a.status === "reservado" && (
+          <>
+            <Button size="sm" variant="outline" onClick={() => acao(est.mudarStatus(a, "retirado"), "Retirada registrada.")}>
+              Retirar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => acao(est.mudarStatus(a, "cancelado"), "Reserva cancelada.")}>
+              Cancelar
+            </Button>
+          </>
+        )}
+        {a.status === "retirado" && item?.tipo === "duravel" && (
+          <>
+            <Button size="sm" variant="outline" onClick={() => acao(est.mudarStatus(a, "devolvido"), "Devolução registrada.")}>
+              Devolver
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-red-500"
+              onClick={() => {
+                const nota = window.prompt("Descreva o problema (dano, falta...):");
+                if (nota) acao(est.mudarStatus(a, "problema", nota), "Devolução com problema registrada.");
+              }}
+            >
+              Com problema
+            </Button>
+          </>
+        )}
+        {podeGerir && (
+          <Button
+            size="icon"
+            variant="ghost"
+            title="Excluir"
+            onClick={() => window.confirm("Excluir esta alocação?") && acao(est.excluirAlocacao(a.id), "Alocação excluída.")}
+          >
+            <Trash2 className="w-4 h-4" />
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  function AlocacaoRow({ a, mostrarAcoes = true }: { a: EstAlocacao; mostrarAcoes?: boolean }) {
+    const item = itemById.get(a.item_id);
+    const atrasada = estaAtrasada(a);
+    return (
+      <TableRow className={atrasada ? "bg-red-50/60 dark:bg-red-500/5" : ""}>
+        <TableCell className="font-medium">
+          {item?.nome ?? "—"} <span className="text-muted-foreground">× {a.quantidade}</span>
+        </TableCell>
+        <TableCell>
+          {a.evento}
+          {a.local_evento && <div className="text-xs text-muted-foreground">{a.local_evento}</div>}
+        </TableCell>
+        <TableCell className="whitespace-nowrap">{periodo(a)}</TableCell>
+        <TableCell>{a.responsavel_nome ?? "—"}</TableCell>
+        <TableCell>
+          <Badge variant="outline" className={STATUS_COLOR[a.status]}>
+            {atrasada ? "Atrasado" : STATUS_LABEL[a.status]}
+          </Badge>
+        </TableCell>
+        {mostrarAcoes && (
+          <TableCell className="text-right">
+            <AcoesAlocacao a={a} />
+          </TableCell>
+        )}
+      </TableRow>
+    );
+  }
+
+  const cabecalhoAloc = (
+    <TableHeader>
+      <TableRow>
+        <TableHead>Item</TableHead>
+        <TableHead>Evento</TableHead>
+        <TableHead>Período</TableHead>
+        <TableHead>Responsável</TableHead>
+        <TableHead>Status</TableHead>
+        <TableHead />
+      </TableRow>
+    </TableHeader>
+  );
+
+  /* ---------- Agenda (calendário mensal) ---------- */
+  const dias = eachDayOfInterval({
+    start: startOfWeek(startOfMonth(mes), { weekStartsOn: 0 }),
+    end: endOfWeek(endOfMonth(mes), { weekStartsOn: 0 }),
+  });
+  const ativas = est.alocacoes.filter((a) => a.status !== "cancelado");
+
+  return (
+    <div className="space-y-6 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-3xl font-bold tracking-tight">Estoque de Materiais</h2>
+          <p className="text-muted-foreground mt-2">
+            Controle de materiais da Genesis: quantidade, onde estão e quem é o responsável em cada evento.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setItemModal({ open: true, item: null })}>
+            <Plus className="w-4 h-4 mr-1" /> Novo item
+          </Button>
+          <Button onClick={() => setEventoModal({ open: true })}>
+            <CalendarDays className="w-4 h-4 mr-1" /> Novo evento
+          </Button>
+        </div>
+      </div>
+
+      {est.erro && (
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-600 dark:text-red-400">
+          {est.erro}
+        </div>
+      )}
+
+      <div className="flex gap-1 border-b">
+        {ABAS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setAba(t.id)}
+            className={cn(
+              "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
+              aba === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ---------------- VISÃO GERAL ---------------- */}
+      {aba === "geral" && (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { l: "Itens cadastrados", v: est.itens.filter((i) => i.ativo).length, c: "" },
+              { l: "Com alguém agora", v: comQuem.length, c: "" },
+              { l: "Devolução atrasada", v: atrasadas.length, c: atrasadas.length ? "text-red-500" : "" },
+              { l: "Estoque baixo", v: estoqueBaixo.length, c: estoqueBaixo.length ? "text-amber-500" : "" },
+            ].map((k) => (
+              <div key={k.l} className="rounded-lg border bg-card p-4">
+                <div className="text-sm text-muted-foreground">{k.l}</div>
+                <div className={cn("text-3xl font-bold mt-1", k.c)}>{k.v}</div>
+              </div>
+            ))}
+          </div>
+
+          {estoqueBaixo.length > 0 && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
+              <div className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400 mb-2">
+                <AlertTriangle className="w-4 h-4" /> Estoque baixo
+              </div>
+              <ul className="text-sm space-y-1">
+                {estoqueBaixo.map((i) => (
+                  <li key={i.id}>
+                    {i.nome}: {disponivelHoje(i, est.alocacoes)} disponível (mínimo {i.estoque_minimo})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <section>
+            <h3 className="font-semibold mb-2">Com quem está agora</h3>
+            <div className="border rounded-md bg-card">
+              <Table>
+                {cabecalhoAloc}
+                <TableBody>
+                  {comQuem.map((a) => (
+                    <AlocacaoRow key={a.id} a={a} />
+                  ))}
+                  {comQuem.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center h-20 text-muted-foreground">
+                        Nenhum material retirado no momento.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </section>
+
+          <section>
+            <h3 className="font-semibold mb-2">Próximos eventos</h3>
+            <div className="border rounded-md bg-card">
+              <Table>
+                {cabecalhoAloc}
+                <TableBody>
+                  {proximas.slice(0, 10).map((a) => (
+                    <AlocacaoRow key={a.id} a={a} />
+                  ))}
+                  {proximas.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center h-20 text-muted-foreground">
+                        Nenhuma reserva futura.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ---------------- AGENDA ---------------- */}
+      {aba === "agenda" && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Button size="icon" variant="outline" onClick={() => setMes(addMonths(mes, -1))}>
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <div className="w-44 text-center font-semibold capitalize">{format(mes, "MMMM yyyy", { locale: ptBR })}</div>
+            <Button size="icon" variant="outline" onClick={() => setMes(addMonths(mes, 1))}>
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setMes(new Date())}>
+              Hoje
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-7 border rounded-md overflow-hidden bg-card text-xs">
+            {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
+              <div key={d} className="px-2 py-1.5 bg-muted font-medium text-center">
+                {d}
+              </div>
+            ))}
+            {dias.map((dia) => {
+              const iso = format(dia, "yyyy-MM-dd");
+              const doDia = ativas.filter((a) => a.data_inicio <= iso && a.data_fim >= iso);
+              return (
+                <div
+                  key={iso}
+                  className={cn(
+                    "min-h-24 border-t border-l p-1 space-y-1",
+                    !isSameMonth(dia, mes) && "bg-muted/40 text-muted-foreground",
+                    iso === hoje && "bg-primary/5"
+                  )}
+                >
+                  <div className={cn("text-[11px] font-medium", iso === hoje && "text-primary")}>{format(dia, "d")}</div>
+                  {doDia.slice(0, 3).map((a) => (
+                    <div
+                      key={a.id}
+                      title={`${itemById.get(a.item_id)?.nome} × ${a.quantidade} — ${a.evento} (${a.responsavel_nome})`}
+                      className={cn("truncate rounded border px-1 py-0.5 text-[10px]", STATUS_COLOR[a.status])}
+                    >
+                      {itemById.get(a.item_id)?.nome} ×{a.quantidade} · {a.responsavel_nome?.split(" ")[0]}
+                    </div>
+                  ))}
+                  {doDia.length > 3 && <div className="text-[10px] text-muted-foreground">+{doDia.length - 3} mais</div>}
+                </div>
+              );
+            })}
+          </div>
+
+          <h3 className="font-semibold pt-2">Eventos</h3>
+          <div className="space-y-3">
+            {[...est.eventos]
+              .sort((a, b) => b.data_inicio.localeCompare(a.data_inicio))
+              .map((ev) => {
+                const linhas = est.alocacoes.filter((a) => a.evento_id === ev.id);
+                return (
+                  <div key={ev.id} className="border rounded-md bg-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 border-b">
+                      <div>
+                        <div className="font-semibold">{ev.nome}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {ev.data_inicio === ev.data_fim ? fmt(ev.data_inicio) : `${fmt(ev.data_inicio)} → ${fmt(ev.data_fim)}`}
+                          {ev.local_evento ? ` · ${ev.local_evento}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <Button size="sm" variant="outline" onClick={() => setEventoModal({ open: true, evento: ev })}>
+                          <Plus className="w-4 h-4 mr-1" /> Item
+                        </Button>
+                        {podeGerir && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Excluir evento"
+                            onClick={() =>
+                              window.confirm(`Excluir o evento "${ev.nome}" e todas as reservas dele?`) &&
+                              acao(est.excluirEvento(ev.id), "Evento excluído.")
+                            }
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <Table>
+                      {cabecalhoAloc}
+                      <TableBody>
+                        {linhas.map((a) => (
+                          <AlocacaoRow key={a.id} a={a} />
+                        ))}
+                        {linhas.length === 0 && (
+                          <TableRow>
+                            <TableCell colSpan={6} className="text-center h-16 text-muted-foreground">
+                              Nenhum item neste evento.
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </div>
+                );
+              })}
+            {est.eventos.length === 0 && (
+              <div className="border rounded-md bg-card p-6 text-center text-muted-foreground">
+                Nenhum evento cadastrado ainda. Clique em &quot;Novo evento&quot;.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- ITENS ---------------- */}
+      {aba === "itens" && (
+        <div className="space-y-4">
+          <Input
+            placeholder="Buscar por nome, categoria ou local..."
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="max-w-sm"
+          />
+          <div className="border rounded-md bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Item</TableHead>
+                  <TableHead>Categoria</TableHead>
+                  <TableHead>Tipo</TableHead>
+                  <TableHead className="text-center">Total</TableHead>
+                  <TableHead className="text-center">Disponível hoje</TableHead>
+                  <TableHead>Local</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {itensFiltrados.map((i) => {
+                  const disp = disponivelHoje(i, est.alocacoes);
+                  const baixo = i.estoque_minimo > 0 && disp <= i.estoque_minimo;
+                  return (
+                    <TableRow key={i.id}>
+                      <TableCell className="font-medium">{i.nome}</TableCell>
+                      <TableCell>{i.categoria}</TableCell>
+                      <TableCell>{i.tipo === "duravel" ? "Durável" : "Consumível"}</TableCell>
+                      <TableCell className="text-center">{i.quantidade_total}</TableCell>
+                      <TableCell className={cn("text-center font-semibold", baixo && "text-amber-500")}>{disp}</TableCell>
+                      <TableCell>{i.local_armazenamento ?? "—"}</TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-1">
+                          <Button size="sm" variant="outline" onClick={() => setEventoModal({ open: true, itemId: i.id })}>
+                            Reservar
+                          </Button>
+                          <Button size="icon" variant="ghost" title="Movimentar estoque" onClick={() => setMovItem(i)}>
+                            <ArrowLeftRight className="w-4 h-4" />
+                          </Button>
+                          <Button size="icon" variant="ghost" title="Editar" onClick={() => setItemModal({ open: true, item: i })}>
+                            <Pencil className="w-4 h-4" />
+                          </Button>
+                          {podeGerir && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title="Excluir"
+                              onClick={() =>
+                                window.confirm(`Excluir "${i.nome}" e todo o histórico dele?`) &&
+                                acao(est.excluirItem(i.id), "Item excluído.")
+                              }
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {itensFiltrados.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center h-24 text-muted-foreground">
+                      {est.loading ? "Carregando..." : "Nenhum item cadastrado."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- HISTÓRICO ---------------- */}
+      {aba === "historico" && (
+        <div className="border rounded-md bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Data</TableHead>
+                <TableHead>Item</TableHead>
+                <TableHead>Movimento</TableHead>
+                <TableHead className="text-center">Qtd</TableHead>
+                <TableHead>Motivo</TableHead>
+                <TableHead>Quem</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {est.movs.map((m) => (
+                <TableRow key={m.id}>
+                  <TableCell className="whitespace-nowrap">
+                    {format(parseISO(m.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR })}
+                  </TableCell>
+                  <TableCell>{itemById.get(m.item_id)?.nome ?? "(item removido)"}</TableCell>
+                  <TableCell>{MOV_LABEL[m.tipo]}</TableCell>
+                  <TableCell className="text-center">{m.quantidade}</TableCell>
+                  <TableCell>{m.motivo ?? "—"}</TableCell>
+                  <TableCell>{users.find((u) => u.id === m.user_id)?.name ?? "—"}</TableCell>
+                </TableRow>
+              ))}
+              {est.movs.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center h-24 text-muted-foreground">
+                    Sem movimentações registradas.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      <ItemFormModal
+        open={itemModal.open}
+        onOpenChange={(o) => setItemModal((s) => ({ ...s, open: o }))}
+        item={itemModal.item}
+        onSave={est.salvarItem}
+      />
+      <EventoFormModal
+        open={eventoModal.open}
+        onOpenChange={(o) => setEventoModal((x) => ({ ...x, open: o }))}
+        itens={est.itens}
+        alocacoes={est.alocacoes}
+        users={users}
+        evento={eventoModal.evento}
+        itemInicial={eventoModal.itemId}
+        onCriar={est.criarEvento}
+        onAdicionar={est.adicionarLinhas}
+      />
+      <MovimentoModal
+        open={!!movItem}
+        onOpenChange={(o) => !o && setMovItem(null)}
+        item={movItem}
+        onSave={est.movimentarEstoque}
+      />
+    </div>
+  );
+}

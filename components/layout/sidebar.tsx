@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { LayoutDashboard, KanbanSquare, ListTodo, Settings, Users, LogOut } from "lucide-react";
+import { LayoutDashboard, KanbanSquare, ListTodo, Settings, Users, LogOut, Package } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { LOGO_URL } from "@/lib/branding";
 
@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
   { name: "Kanban", href: "/kanban", icon: KanbanSquare },
   { name: "Todas as Tarefas", href: "/tasks", icon: ListTodo },
+  { name: "Estoque", href: "/estoque", icon: Package },
 ];
 
 const ADMIN_ITEMS = [
