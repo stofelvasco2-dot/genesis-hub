@@ -520,6 +520,7 @@ export default function EstoquePage() {
                 <TableHead className="text-center">Qtd</TableHead>
                 <TableHead>Motivo</TableHead>
                 <TableHead>Quem</TableHead>
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -533,11 +534,24 @@ export default function EstoquePage() {
                   <TableCell className="text-center">{m.quantidade}</TableCell>
                   <TableCell>{m.motivo ?? "—"}</TableCell>
                   <TableCell>{users.find((u) => u.id === m.user_id)?.name ?? "—"}</TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="Apagar este registro do histórico"
+                      onClick={() =>
+                        window.confirm("Apagar este registro do histórico? A quantidade em estoque não muda.") &&
+                        acao(est.excluirMovimentacao(m.id), "Registro apagado.")
+                      }
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
               {est.movs.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center h-24 text-muted-foreground">
+                  <TableCell colSpan={7} className="text-center h-24 text-muted-foreground">
                     Sem movimentações registradas.
                   </TableCell>
                 </TableRow>

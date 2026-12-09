@@ -246,6 +246,14 @@ export function useEstoque(userId?: string) {
     return null;
   }
 
+  async function excluirMovimentacao(id: string): Promise<string | null> {
+    if (!supabase) return "Supabase não configurado.";
+    const { error } = await supabase.from("est_movimentacoes").delete().eq("id", id);
+    if (error) return error.message;
+    await refresh();
+    return null;
+  }
+
   async function excluirItem(id: string): Promise<string | null> {
     if (!supabase) return "Supabase não configurado.";
     const { error } = await supabase.from("est_itens").delete().eq("id", id);
@@ -380,6 +388,9 @@ export function useEstoque(userId?: string) {
 
   async function excluirEvento(id: string): Promise<string | null> {
     if (!supabase) return "Supabase não configurado.";
+    // O histórico de retirada/devolução das linhas do evento some junto com ele.
+    const ids = alocacoes.filter((a) => a.evento_id === id).map((a) => a.id);
+    if (ids.length) await supabase.from("est_movimentacoes").delete().in("alocacao_id", ids);
     const { error } = await supabase.from("est_eventos").delete().eq("id", id);
     if (error) return error.message;
     await refresh();
@@ -417,6 +428,7 @@ export function useEstoque(userId?: string) {
 
   async function excluirAlocacao(id: string): Promise<string | null> {
     if (!supabase) return "Supabase não configurado.";
+    await supabase.from("est_movimentacoes").delete().eq("alocacao_id", id);
     const { error } = await supabase.from("est_alocacoes").delete().eq("id", id);
     if (error) return error.message;
     await refresh();
@@ -437,6 +449,7 @@ export function useEstoque(userId?: string) {
     refresh,
     salvarItem,
     excluirItem,
+    excluirMovimentacao,
     movimentarEstoque,
     criarEvento,
     adicionarLinhas,
