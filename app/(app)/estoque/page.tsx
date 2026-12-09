@@ -43,6 +43,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DetalheAlocacao } from "@/components/estoque/detalhe";
 import { CategoriasModal, DevolucaoModal, EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
 import { cn } from "@/lib/utils";
 
@@ -69,6 +70,7 @@ export default function EstoquePage() {
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
   const [catModal, setCatModal] = useState(false);
+  const [detalheId, setDetalheId] = useState<string | null>(null);
   const [devolver, setDevolver] = useState<EstAlocacao | null>(null);
   const [itemModal, setItemModal] = useState<{ open: boolean; item: EstItem | null }>({ open: false, item: null });
   const [eventoModal, setEventoModal] = useState<{ open: boolean; evento?: EstEvento | null; itemId?: string }>({ open: false });
@@ -147,7 +149,10 @@ export default function EstoquePage() {
     const item = itemById.get(a.item_id);
     const atrasada = estaAtrasada(a);
     return (
-      <TableRow className={atrasada ? "bg-red-50/60 dark:bg-red-500/5" : ""}>
+      <TableRow
+        onClick={() => setDetalheId(a.id)}
+        className={`cursor-pointer hover:bg-muted/50 ${atrasada ? "bg-red-50/60 dark:bg-red-500/5" : ""}`}
+      >
         <TableCell className="font-medium">
           {item?.nome ?? "—"} <span className="text-muted-foreground">× {a.quantidade}</span>
         </TableCell>
@@ -163,7 +168,7 @@ export default function EstoquePage() {
           </Badge>
         </TableCell>
         {mostrarAcoes && (
-          <TableCell className="text-right">
+          <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
             <AcoesAlocacao a={a} />
           </TableCell>
         )}
@@ -346,7 +351,8 @@ export default function EstoquePage() {
                     <div
                       key={a.id}
                       title={`${itemById.get(a.item_id)?.nome} × ${a.quantidade} — ${a.evento} (${a.responsavel_nome})`}
-                      className={cn("truncate rounded border px-1 py-0.5 text-[10px]", STATUS_COLOR[a.status])}
+                      onClick={() => setDetalheId(a.id)}
+                      className={cn("cursor-pointer truncate rounded border px-1 py-0.5 text-[10px]", STATUS_COLOR[a.status])}
                     >
                       {itemById.get(a.item_id)?.nome} ×{a.quantidade} · {a.responsavel_nome?.split(" ")[0]}
                     </div>
@@ -588,6 +594,24 @@ export default function EstoquePage() {
         onAdd={est.adicionarCategoria}
         onRename={est.renomearCategoria}
         onDelete={est.excluirCategoria}
+      />
+      <DetalheAlocacao
+        alocacao={est.alocacoes.find((x) => x.id === detalheId) ?? null}
+        item={itemById.get(est.alocacoes.find((x) => x.id === detalheId)?.item_id ?? "")}
+        evento={est.eventos.find((e) => e.id === est.alocacoes.find((x) => x.id === detalheId)?.evento_id)}
+        outrasLinhas={est.alocacoes.filter((x) => {
+          const atual = est.alocacoes.find((y) => y.id === detalheId);
+          return !!atual?.evento_id && x.evento_id === atual.evento_id && x.id !== atual.id;
+        })}
+        itensById={itemById}
+        movs={est.movs}
+        users={users}
+        acoes={(() => {
+          const atual = est.alocacoes.find((y) => y.id === detalheId);
+          return atual ? <AcoesAlocacao a={atual} /> : null;
+        })()}
+        onClose={() => setDetalheId(null)}
+        onSelect={setDetalheId}
       />
       <DevolucaoModal
         open={!!devolver}
