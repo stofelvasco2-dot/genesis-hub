@@ -29,11 +29,13 @@ export function ItemFormModal({
   open,
   onOpenChange,
   item,
+  categorias,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   item?: EstItem | null;
+  categorias: string[];
   onSave: (dados: Partial<EstItem> & { nome: string }, id?: string) => Promise<string | null>;
 }) {
   const [nome, setNome] = useState("");
@@ -59,11 +61,12 @@ export function ItemFormModal({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!nome.trim()) return toast.error("Informe o nome do item.");
+    if (!categoria.trim()) return toast.error("Informe a categoria.");
     setSaving(true);
     const err = await onSave(
       {
         nome: nome.trim(),
-        categoria,
+        categoria: categoria.trim(),
         tipo,
         quantidade_total: Math.max(parseInt(qtd) || 0, 0),
         estoque_minimo: Math.max(parseInt(min) || 0, 0),
@@ -92,11 +95,17 @@ export function ItemFormModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Categoria</Label>
-              <select className={selectCls} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
-                {CATEGORIAS_ESTOQUE.map((c) => (
-                  <option key={c}>{c}</option>
+              <Input
+                list="est-categorias"
+                value={categoria}
+                onChange={(e) => setCategoria(e.target.value)}
+                placeholder="Escolha ou digite uma nova"
+              />
+              <datalist id="est-categorias">
+                {categorias.map((c) => (
+                  <option key={c} value={c} />
                 ))}
-              </select>
+              </datalist>
             </div>
             <div className="space-y-1.5">
               <Label>Tipo</Label>

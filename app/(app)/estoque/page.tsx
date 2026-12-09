@@ -30,6 +30,7 @@ import { useStore } from "@/lib/store";
 import {
   EstAlocacao,
   EstEvento,
+  CATEGORIAS_ESTOQUE,
   EstItem,
   MOV_LABEL,
   STATUS_COLOR,
@@ -62,10 +63,12 @@ const periodo = (a: EstAlocacao) =>
 export default function EstoquePage() {
   const { users, currentUser } = useStore();
   const est = useEstoque(currentUser?.id);
-  const podeGerir = currentUser?.role === "Admin" || currentUser?.role === "Gestor";
+  // Todos os usuários podem excluir itens, eventos e reservas.
+  const podeGerir = true;
 
   const [aba, setAba] = useState<Aba>("geral");
   const [busca, setBusca] = useState("");
+  const [filtroCat, setFiltroCat] = useState("");
   const [itemModal, setItemModal] = useState<{ open: boolean; item: EstItem | null }>({ open: false, item: null });
   const [eventoModal, setEventoModal] = useState<{ open: boolean; evento?: EstEvento | null; itemId?: string }>({ open: false });
   const [movItem, setMovItem] = useState<EstItem | null>(null);
@@ -83,8 +86,19 @@ export default function EstoquePage() {
     (i) => i.ativo && i.estoque_minimo > 0 && disponivelHoje(i, est.alocacoes) <= i.estoque_minimo
   );
 
-  const itensFiltrados = est.itens.filter((i) =>
-    `${i.nome} ${i.categoria} ${i.local_armazenamento ?? ""}`.toLowerCase().includes(busca.toLowerCase())
+  const categorias = useMemo(
+    () => Array.from(new Set([...CATEGORIAS_ESTOQUE, ...est.itens.map((i) => i.categoria)])).sort((a, b) => a.localeCompare(b)),
+    [est.itens]
+  );
+  const categoriasEmUso = useMemo(
+    () => Array.from(new Set(est.itens.map((i) => i.categoria))).sort((a, b) => a.localeCompare(b)),
+    [est.itens]
+  );
+
+  const itensFiltrados = est.itens.filter(
+    (i) =>
+      (!filtroCat || i.categoria === filtroCat) &&
+      `${i.nome} ${i.categoria} ${i.local_armazenamento ?? ""}`.toLowerCase().includes(busca.toLowerCase())
   );
 
   async function acao(p: Promise<string | null>, ok: string) {
@@ -424,6 +438,16 @@ export default function EstoquePage() {
             onChange={(e) => setBusca(e.target.value)}
             className="max-w-sm"
           />
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant={filtroCat === "" ? "default" : "outline"} onClick={() => setFiltroCat("")}>
+              Todas
+            </Button>
+            {categoriasEmUso.map((c) => (
+              <Button key={c} size="sm" variant={filtroCat === c ? "default" : "outline"} onClick={() => setFiltroCat(c)}>
+                {c}
+              </Button>
+            ))}
+          </div>
           <div className="border rounded-md bg-card">
             <Table>
               <TableHeader>
@@ -534,6 +558,7 @@ export default function EstoquePage() {
         open={itemModal.open}
         onOpenChange={(o) => setItemModal((s) => ({ ...s, open: o }))}
         item={itemModal.item}
+        categorias={categorias}
         onSave={est.salvarItem}
       />
       <EventoFormModal
