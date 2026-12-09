@@ -149,7 +149,7 @@ export function ItemFormModal({
 
 /* ---------------- Evento (com várias linhas) ---------------- */
 
-type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel_id: string };
+type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel: string };
 
 export function EventoFormModal({
   open,
@@ -176,7 +176,7 @@ export function EventoFormModal({
   ) => Promise<string | null>;
   onAdicionar: (ev: EstEvento, linhas: LinhaEvento[]) => Promise<string | null>;
 }) {
-  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel_id: "" });
+  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel: "" });
 
   const [nome, setNome] = useState("");
   const [localEv, setLocalEv] = useState("");
@@ -216,12 +216,15 @@ export function EventoFormModal({
     for (const l of validas) {
       const q = parseInt(l.quantidade) || 0;
       if (q <= 0) return toast.error("Quantidade inválida em um dos itens.");
-      if (!l.responsavel_id) return toast.error("Escolha o responsável de cada item.");
+      const nomeResp = l.responsavel.trim();
+      if (!nomeResp) return toast.error("Informe o responsável de cada item.");
+      // Se o nome bate com alguém do hub, vincula; senão fica só o nome digitado.
+      const doHub = users.find((u) => u.name.trim().toLowerCase() === nomeResp.toLowerCase());
       out.push({
         item_id: l.item_id,
         quantidade: q,
-        responsavel_id: l.responsavel_id,
-        responsavel_nome: users.find((u) => u.id === l.responsavel_id)?.name ?? null,
+        responsavel_id: doHub?.id ?? null,
+        responsavel_nome: doHub?.name ?? nomeResp,
       });
     }
     setSaving(true);
@@ -269,6 +272,13 @@ export function EventoFormModal({
             </>
           )}
 
+          <datalist id="est-responsaveis">
+            {users
+              .filter((u) => u.active !== false)
+              .map((u) => (
+                <option key={u.id} value={u.name} />
+              ))}
+          </datalist>
           <div className="space-y-2">
             <Label>Materiais do evento (responsável + item + quantidade)</Label>
             {linhas.map((l) => {
@@ -276,20 +286,12 @@ export function EventoFormModal({
               return (
                 <div key={l.key} className="space-y-1">
                   <div className="grid grid-cols-[1fr_1fr_80px_auto] gap-2">
-                    <select
-                      className={selectCls}
-                      value={l.responsavel_id}
-                      onChange={(e) => setLinha(l.key, { responsavel_id: e.target.value })}
-                    >
-                      <option value="">Responsável...</option>
-                      {users
-                        .filter((u) => u.active !== false)
-                        .map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                    </select>
+                    <Input
+                      list="est-responsaveis"
+                      value={l.responsavel}
+                      onChange={(e) => setLinha(l.key, { responsavel: e.target.value })}
+                      placeholder="Responsável (digite o nome)"
+                    />
                     <select className={selectCls} value={l.item_id} onChange={(e) => setLinha(l.key, { item_id: e.target.value })}>
                       <option value="">Item...</option>
                       {itens
