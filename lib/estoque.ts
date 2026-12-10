@@ -1,11 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabase";
 
 export type TipoItem = "duravel" | "consumivel";
-export type StatusAlocacao = "reservado" | "retirado" | "devolvido" | "problema" | "cancelado";
-export type TipoMov = "entrada" | "saida" | "retirada" | "devolucao" | "ajuste" | "perda";
+export type StatusAlocacao = "reservado" | "retirado" | "entregue" | "devolvido" | "problema" | "cancelado";
+export type TipoMov =
+  | "entrada"
+  | "saida"
+  | "retirada"
+  | "devolucao"
+  | "ajuste"
+  | "perda"
+  | "defeito"
+  | "extravio"
+  | "encontrado"
+  | "reparo"
+  | "descarte"
+  | "edicao";
 
 export type EstItem = {
   id: string;
@@ -17,7 +29,44 @@ export type EstItem = {
   local_armazenamento: string | null;
   descricao: string | null;
   ativo: boolean;
+  arquivado_em: string | null;
   created_at: string;
+};
+
+export type EstSolicitante = {
+  id: string;
+  nome: string;
+  setor: string | null;
+  telefone: string | null;
+  created_at: string;
+};
+
+export type EstDevolucao = {
+  id: string;
+  alocacao_id: string;
+  quantidade_devolvida: number;
+  quantidade_defeito: number;
+  quantidade_extraviada: number;
+  obs: string | null;
+  registrado_por: string | null;
+  created_at: string;
+};
+
+export type EstDefeito = {
+  id: string;
+  item_id: string;
+  alocacao_id: string | null;
+  solicitante_id: string | null;
+  solicitante_nome: string | null;
+  evento: string | null;
+  quantidade: number;
+  descricao: string;
+  status: "em_defeito" | "apto" | "descartado";
+  registrado_por: string | null;
+  created_at: string;
+  decidido_por: string | null;
+  decidido_em: string | null;
+  obs_decisao: string | null;
 };
 
 export type EstEvento = {
@@ -43,8 +92,9 @@ export type LinhaEvento = {
   item_id: string;
   devolver_ate: string | null;
   quantidade: number;
-  responsavel_id: string | null;
-  responsavel_nome: string | null;
+  solicitante_nome: string;
+  setor?: string | null;
+  telefone?: string | null;
 };
 
 export type EstAlocacao = {
@@ -57,10 +107,12 @@ export type EstAlocacao = {
   data_fim: string;
   quantidade: number;
   devolver_ate: string | null; // yyyy-MM-dd
-  responsavel_id: string | null;
-  responsavel_nome: string | null;
+  solicitante_id: string | null;
+  responsavel_nome: string | null; // nome do solicitante
   status: StatusAlocacao;
   observacoes: string | null;
+  retirado_em: string | null;
+  retirado_por: string | null;
   created_at: string;
 };
 
@@ -72,6 +124,9 @@ export type EstMov = {
   quantidade: number;
   motivo: string | null;
   user_id: string | null;
+  solicitante_id: string | null;
+  solicitante_nome: string | null;
+  detalhes: Record<string, unknown> | null;
   created_at: string;
 };
 
@@ -89,6 +144,7 @@ export const CATEGORIAS_ESTOQUE = [
 export const STATUS_LABEL: Record<StatusAlocacao, string> = {
   reservado: "Reservado",
   retirado: "Retirado",
+  entregue: "Entregue",
   devolvido: "Devolvido",
   problema: "Devolvido c/ problema",
   cancelado: "Cancelado",
@@ -97,6 +153,7 @@ export const STATUS_LABEL: Record<StatusAlocacao, string> = {
 export const STATUS_COLOR: Record<StatusAlocacao, string> = {
   reservado: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
   retirado: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
+  entregue: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
   devolvido: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
   problema: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
   cancelado: "bg-slate-500/15 text-slate-500 border-slate-500/30",
@@ -108,7 +165,13 @@ export const MOV_LABEL: Record<TipoMov, string> = {
   retirada: "Retirada p/ evento",
   devolucao: "Devolução",
   ajuste: "Ajuste",
-  perda: "Perda / dano",
+  perda: "Perda",
+  defeito: "Defeito",
+  extravio: "Extravio",
+  encontrado: "Encontrado",
+  reparo: "Marcado como apto",
+  descarte: "Descartado",
+  edicao: "Alteração",
 };
 
 /** Hoje no formato yyyy-MM-dd (horário local). */
@@ -147,13 +210,30 @@ export function fimEfetivo(a: EstAlocacao) {
   return fim > hoje ? fim : hoje;
 }
 
+/** Quanto de cada reserva ainda não voltou (quantidade − devoluções em etapas). */
+export function mapaSaldos(alocacoes: EstAlocacao[], devolucoes: EstDevolucao[]) {
+  const dev = new Map<string, number>();
+  for (const d of devolucoes) {
+    dev.set(d.alocacao_id, (dev.get(d.alocacao_id) || 0) + d.quantidade_devolvida + d.quantidade_defeito + d.quantidade_extraviada);
+  }
+  const out = new Map<string, number>();
+  for (const a of alocacoes) out.set(a.id, a.quantidade - (dev.get(a.id) || 0));
+  return out;
+}
+
+/** Unidades em defeito (ainda indisponíveis) de um item. */
+export function defeitoAtivo(itemId: string, defeitos: EstDefeito[]) {
+  return defeitos.filter((d) => d.item_id === itemId && d.status === "em_defeito").reduce((s, d) => s + d.quantidade, 0);
+}
+
 /** Quantidade comprometida do item dentro de um período. */
 export function quantidadeComprometida(
   item: EstItem,
   alocacoes: EstAlocacao[],
   ini: string,
   fim: string,
-  ignorarId?: string
+  ignorarId?: string,
+  saldos?: Map<string, number>
 ) {
   return alocacoes
     .filter(
@@ -163,11 +243,16 @@ export function quantidadeComprometida(
         ocupaEstoque(a, item) &&
         periodosSobrepoem(a.data_inicio, fimEfetivo(a), ini, fim)
     )
-    .reduce((s, a) => s + a.quantidade, 0);
+    .reduce((s, a) => s + (saldos?.get(a.id) ?? a.quantidade), 0);
 }
 
-/** Disponível agora (hoje), considerando reservas/retiradas que cobrem a data atual ou estão atrasadas. */
-export function disponivelHoje(item: EstItem, alocacoes: EstAlocacao[]) {
+/** Disponível agora (hoje): total − defeitos − reservas/retiradas em aberto que cobrem a data atual. */
+export function disponivelHoje(
+  item: EstItem,
+  alocacoes: EstAlocacao[],
+  saldos?: Map<string, number>,
+  defeitos: EstDefeito[] = []
+) {
   const hoje = hojeISO();
   const usado = alocacoes
     .filter((a) => {
@@ -175,12 +260,20 @@ export function disponivelHoje(item: EstItem, alocacoes: EstAlocacao[]) {
       if (a.status === "retirado") return true; // está fora até devolver
       return periodosSobrepoem(a.data_inicio, fimEfetivo(a), hoje, hoje);
     })
-    .reduce((s, a) => s + a.quantidade, 0);
-  return Math.max(item.quantidade_total - usado, 0);
+    .reduce((s, a) => s + (saldos?.get(a.id) ?? a.quantidade), 0);
+  return Math.max(item.quantidade_total - defeitoAtivo(item.id, defeitos) - usado, 0);
 }
 
-export function estaAtrasada(a: EstAlocacao) {
-  return a.status === "retirado" && prazoDevolucao(a) < hojeISO();
+export function estaAtrasada(a: EstAlocacao, saldos?: Map<string, number>) {
+  return a.status === "retirado" && prazoDevolucao(a) < hojeISO() && (saldos?.get(a.id) ?? a.quantidade) > 0;
+}
+
+/** Dias de atraso (0 se não está atrasada). */
+export function diasAtraso(a: EstAlocacao) {
+  if (a.status !== "retirado") return 0;
+  const prazo = new Date(prazoDevolucao(a) + "T00:00:00");
+  const hoje = new Date(hojeISO() + "T00:00:00");
+  return Math.max(Math.round((hoje.getTime() - prazo.getTime()) / 86400000), 0);
 }
 
 export function useEstoque(userId?: string) {
@@ -189,6 +282,9 @@ export function useEstoque(userId?: string) {
   const [eventos, setEventos] = useState<EstEvento[]>([]);
   const [catsDb, setCatsDb] = useState<string[]>([]);
   const [responsaveis, setResponsaveis] = useState<EstResponsavel[]>([]);
+  const [solicitantes, setSolicitantes] = useState<EstSolicitante[]>([]);
+  const [devolucoes, setDevolucoes] = useState<EstDevolucao[]>([]);
+  const [defeitos, setDefeitos] = useState<EstDefeito[]>([]);
   const [movs, setMovs] = useState<EstMov[]>([]);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -199,13 +295,16 @@ export function useEstoque(userId?: string) {
       setLoading(false);
       return;
     }
-    const [i, a, m, ev, cat, resp] = await Promise.all([
+    const [i, a, m, ev, cat, resp, sol, dev, def] = await Promise.all([
       supabase.from("est_itens").select("*").order("nome"),
       supabase.from("est_alocacoes").select("*").order("data_inicio"),
-      supabase.from("est_movimentacoes").select("*").order("created_at", { ascending: false }).limit(300),
+      supabase.from("est_movimentacoes").select("*").order("created_at", { ascending: false }).limit(1000),
       supabase.from("est_eventos").select("*").order("data_inicio"),
       supabase.from("est_categorias").select("nome").order("nome"),
       supabase.from("est_responsaveis").select("*").order("nome"),
+      supabase.from("est_solicitantes").select("*").order("nome"),
+      supabase.from("est_devolucoes").select("*").order("created_at"),
+      supabase.from("est_defeitos").select("*").order("created_at", { ascending: false }),
     ]);
     const firstErr = i.error || a.error || m.error || ev.error;
     if (firstErr) {
@@ -215,12 +314,21 @@ export function useEstoque(userId?: string) {
           : firstErr.message
       );
     } else {
-      setErro(null);
+      // As tabelas da v2 podem não existir ainda: avisa, mas não derruba a tela.
+      const v2Faltando = sol.error || dev.error || def.error;
+      setErro(
+        v2Faltando
+          ? "Faltam as novas tabelas do Comercial Hub. Rode o arquivo supabase_comercial_v2.sql no SQL Editor do Supabase."
+          : null
+      );
       setItens((i.data as EstItem[]) || []);
       setAlocacoes((a.data as EstAlocacao[]) || []);
       setMovs((m.data as EstMov[]) || []);
       setEventos((ev.data as EstEvento[]) || []);
       setResponsaveis(resp.error ? [] : ((resp.data as EstResponsavel[]) || []));
+      setSolicitantes(sol.error ? [] : ((sol.data as EstSolicitante[]) || []));
+      setDevolucoes(dev.error ? [] : ((dev.data as EstDevolucao[]) || []));
+      setDefeitos(def.error ? [] : ((def.data as EstDefeito[]) || []));
       // Se a tabela de categorias ainda não existir, cai nas categorias padrão.
       setCatsDb(cat.error ? [] : ((cat.data as { nome: string }[]) || []).map((c) => c.nome));
     }
@@ -230,6 +338,17 @@ export function useEstoque(userId?: string) {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  const saldos = useMemo(() => mapaSaldos(alocacoes, devolucoes), [alocacoes, devolucoes]);
+
+  /** Chama uma função do banco, atualiza a tela e devolve a mensagem de erro (ou null). */
+  async function rpc(nome: string, args: Record<string, unknown>): Promise<string | null> {
+    if (!supabase) return "Supabase não configurado.";
+    const { error } = await supabase.rpc(nome, args);
+    if (error) return error.message;
+    await refresh();
+    return null;
+  }
 
   async function logMov(
     item_id: string,
@@ -266,31 +385,19 @@ export function useEstoque(userId?: string) {
     return null;
   }
 
-  async function excluirMovimentacao(id: string): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    const { error } = await supabase.from("est_movimentacoes").delete().eq("id", id);
-    if (error) return error.message;
-    await refresh();
-    return null;
-  }
+  /** Item com histórico é arquivado (some das listas, mantém o histórico). */
+  const arquivarItem = (id: string, arquivar: boolean) => rpc("est_arquivar_item", { p_id: id, p_arquivar: arquivar });
+  const excluirItemDefinitivo = (id: string) => rpc("est_excluir_item_definitivo", { p_id: id });
 
-  async function excluirItem(id: string): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    const { error } = await supabase.from("est_itens").delete().eq("id", id);
-    if (error) return error.message;
-    await refresh();
-    return null;
-  }
-
-  /** Entrada, perda ou ajuste manual de quantidade. delta pode ser negativo. */
+  /** Entrada, perda, encontrado ou ajuste manual de quantidade. */
   async function movimentarEstoque(
     item: EstItem,
-    tipo: "entrada" | "perda" | "ajuste",
+    tipo: "entrada" | "perda" | "ajuste" | "encontrado",
     quantidade: number,
     motivo: string
   ): Promise<string | null> {
     if (!supabase) return "Supabase não configurado.";
-    const delta = tipo === "entrada" ? quantidade : tipo === "perda" ? -quantidade : quantidade;
+    const delta = tipo === "perda" ? -quantidade : quantidade;
     const novo = item.quantidade_total + delta;
     if (novo < 0) return "A quantidade total não pode ficar negativa.";
     const { error } = await supabase.from("est_itens").update({ quantidade_total: novo }).eq("id", item.id);
@@ -300,71 +407,73 @@ export function useEstoque(userId?: string) {
     return null;
   }
 
-  /** Confere se todas as linhas cabem no estoque do período (somando linhas do mesmo item). */
-  function validarLinhas(ini: string, fim: string, linhas: LinhaEvento[]): string | null {
-    const porItem = new Map<string, { qtd: number; fim: string }>();
-    for (const l of linhas) {
-      const fimLinha = l.devolver_ate && l.devolver_ate > fim ? l.devolver_ate : fim;
-      const atual = porItem.get(l.item_id);
-      porItem.set(l.item_id, {
-        qtd: (atual?.qtd || 0) + l.quantidade,
-        fim: atual && atual.fim > fimLinha ? atual.fim : fimLinha,
-      });
-    }
-    for (const [itemId, { qtd, fim: fimItem }] of porItem) {
-      const item = itens.find((x) => x.id === itemId);
-      if (!item) return "Item não encontrado.";
-      const comprometido = quantidadeComprometida(item, alocacoes, ini, fimItem);
-      const livre = item.quantidade_total - comprometido;
-      if (qtd > livre) {
-        return `Conflito: só ${Math.max(livre, 0)} un. de "${item.nome}" disponíveis nesse período (total ${item.quantidade_total}, já reservado ${comprometido}, você pediu ${qtd}).`;
-      }
-    }
-    return null;
-  }
-
-  async function inserirLinhas(ev: EstEvento, linhas: LinhaEvento[]): Promise<string | null> {
-    const { error } = await supabase!.from("est_alocacoes").insert(
-      linhas.map((l) => ({
-        ...l,
-        evento_id: ev.id,
-        evento: ev.nome,
-        local_evento: ev.local_evento,
-        data_inicio: ev.data_inicio,
-        data_fim: ev.data_fim,
-        created_by: userId || null,
-      }))
-    );
-    return error ? error.message : null;
-  }
-
-  async function criarEvento(
+  // ---- reservas (tudo validado e travado no banco) ----
+  const criarEvento = (
     ev: { nome: string; local_evento: string | null; data_inicio: string; data_fim: string; observacoes: string | null },
     linhas: LinhaEvento[]
-  ): Promise<string | null> {
+  ) => rpc("est_criar_evento", { p_evento: ev, p_linhas: linhas });
+
+  const adicionarLinhas = (ev: EstEvento, linhas: LinhaEvento[]) =>
+    rpc("est_adicionar_linhas", { p_evento_id: ev.id, p_linhas: linhas });
+
+  const editarAlocacao = (id: string, dados: Record<string, unknown>) =>
+    rpc("est_editar_alocacao", { p_id: id, p_dados: dados });
+
+  const editarEvento = (id: string, dados: Record<string, unknown>) =>
+    rpc("est_editar_evento", { p_id: id, p_dados: dados });
+
+  const retirar = (a: EstAlocacao) => rpc("est_retirar", { p_id: a.id });
+
+  const devolver = (a: EstAlocacao, devolvida: number, defeito: number, extraviada: number, obs: string) =>
+    rpc("est_devolver", { p_id: a.id, p_devolvida: devolvida, p_defeito: defeito, p_extraviada: extraviada, p_obs: obs });
+
+  async function cancelarReserva(a: EstAlocacao): Promise<string | null> {
     if (!supabase) return "Supabase não configurado.";
-    const conflito = validarLinhas(ev.data_inicio, ev.data_fim, linhas);
-    if (conflito) return conflito;
-    const { data, error } = await supabase
-      .from("est_eventos")
-      .insert([{ ...ev, created_by: userId || null }])
-      .select()
-      .single();
-    if (error || !data) return error?.message || "Erro ao criar o evento.";
-    if (linhas.length) {
-      const err = await inserirLinhas(data as EstEvento, linhas);
-      if (err) return err;
-    }
+    if (a.status !== "reservado") return "Só dá para cancelar reservas ainda não retiradas.";
+    const { error } = await supabase.from("est_alocacoes").update({ status: "cancelado" }).eq("id", a.id);
+    if (error) return error.message;
+    await supabase.from("est_movimentacoes").insert([
+      {
+        item_id: a.item_id,
+        alocacao_id: a.id,
+        tipo: "edicao",
+        quantidade: 0,
+        motivo: "Reserva cancelada",
+        user_id: userId || null,
+        solicitante_id: a.solicitante_id,
+        solicitante_nome: a.responsavel_nome,
+      },
+    ]);
     await refresh();
     return null;
   }
 
-  async function adicionarLinhas(ev: EstEvento, linhas: LinhaEvento[]): Promise<string | null> {
+  const excluirAlocacao = (id: string) => rpc("est_excluir_alocacao", { p_id: id });
+  const excluirEvento = (id: string) => rpc("est_excluir_evento", { p_id: id });
+
+  // ---- defeitos ----
+  const registrarDefeito = (itemId: string, qtd: number, descricao: string) =>
+    rpc("est_registrar_defeito", { p_item: itemId, p_qtd: qtd, p_desc: descricao });
+  const decidirDefeito = (id: string, decisao: "apto" | "descartado", obs: string) =>
+    rpc("est_decidir_defeito", { p_id: id, p_decisao: decisao, p_obs: obs });
+
+  // ---- solicitantes ----
+  async function salvarSolicitante(id: string, dados: { nome?: string; setor?: string | null; telefone?: string | null }) {
     if (!supabase) return "Supabase não configurado.";
-    const conflito = validarLinhas(ev.data_inicio, ev.data_fim, linhas);
-    if (conflito) return conflito;
-    const err = await inserirLinhas(ev, linhas);
-    if (err) return err;
+    const upd: Record<string, unknown> = {};
+    if (dados.nome !== undefined) {
+      const n = dados.nome.trim().replace(/\s+/g, " ");
+      if (!n) return "Informe o nome.";
+      upd.nome = n;
+      upd.nome_norm = n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    }
+    if (dados.setor !== undefined) upd.setor = dados.setor?.trim() || null;
+    if (dados.telefone !== undefined) upd.telefone = dados.telefone?.trim() || null;
+    const { error } = await supabase.from("est_solicitantes").update(upd).eq("id", id);
+    if (error) return error.code === "23505" ? "Já existe um solicitante com esse nome." : error.message;
+    if (upd.nome) {
+      await supabase.from("est_alocacoes").update({ responsavel_nome: upd.nome }).eq("solicitante_id", id);
+    }
     await refresh();
     return null;
   }
@@ -441,60 +550,15 @@ export function useEstoque(userId?: string) {
     return null;
   }
 
-  async function excluirEvento(id: string): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    // O histórico de retirada/devolução das linhas do evento some junto com ele.
-    const ids = alocacoes.filter((a) => a.evento_id === id).map((a) => a.id);
-    if (ids.length) await supabase.from("est_movimentacoes").delete().in("alocacao_id", ids);
-    const { error } = await supabase.from("est_eventos").delete().eq("id", id);
-    if (error) return error.message;
-    await refresh();
-    return null;
-  }
-
-  async function mudarStatus(a: EstAlocacao, novo: StatusAlocacao, nota?: string): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    const item = itens.find((x) => x.id === a.item_id);
-    if (!item) return "Item não encontrado.";
-
-    if (novo === "retirado" && item.tipo === "consumivel") {
-      // consumível: baixa o estoque na retirada
-      if (item.quantidade_total < a.quantidade) return "Estoque insuficiente para essa retirada.";
-      const { error: e1 } = await supabase
-        .from("est_itens")
-        .update({ quantidade_total: item.quantidade_total - a.quantidade })
-        .eq("id", item.id);
-      if (e1) return e1.message;
-    }
-
-    const { error } = await supabase
-      .from("est_alocacoes")
-      .update({ status: novo, ...(nota ? { observacoes: nota } : {}) })
-      .eq("id", a.id);
-    if (error) return error.message;
-
-    const tipoMov: TipoMov | null =
-      novo === "retirado" ? "retirada" : novo === "devolvido" || novo === "problema" ? "devolucao" : null;
-    if (tipoMov) await logMov(a.item_id, tipoMov, a.quantidade, `${a.evento}${nota ? ` — ${nota}` : ""}`, a.id);
-
-    await refresh();
-    return null;
-  }
-
-  async function excluirAlocacao(id: string): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    await supabase.from("est_movimentacoes").delete().eq("alocacao_id", id);
-    const { error } = await supabase.from("est_alocacoes").delete().eq("id", id);
-    if (error) return error.message;
-    await refresh();
-    return null;
-  }
-
   return {
     itens,
     alocacoes,
     eventos,
     responsaveis,
+    solicitantes,
+    devolucoes,
+    defeitos,
+    saldos,
     adicionarResponsavel,
     removerResponsavel,
     categorias,
@@ -506,13 +570,20 @@ export function useEstoque(userId?: string) {
     erro,
     refresh,
     salvarItem,
-    excluirItem,
-    excluirMovimentacao,
+    arquivarItem,
+    excluirItemDefinitivo,
     movimentarEstoque,
     criarEvento,
     adicionarLinhas,
+    editarAlocacao,
+    editarEvento,
+    retirar,
+    devolver,
+    cancelarReserva,
     excluirEvento,
-    mudarStatus,
     excluirAlocacao,
+    registrarDefeito,
+    decidirDefeito,
+    salvarSolicitante,
   };
 }

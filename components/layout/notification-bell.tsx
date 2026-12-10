@@ -20,9 +20,10 @@ export function NotificationBell() {
   const { notifications, unreadCount, markNotificationRead, markAllNotificationsRead } = useStore();
   const router = useRouter();
 
-  const openNotification = (id: string, read: boolean, taskId?: string) => {
+  const openNotification = (id: string, read: boolean, taskId?: string, link?: string) => {
     if (!read) markNotificationRead(id);
-    if (taskId) router.push(`/kanban?task=${taskId}`);
+    if (link) router.push(link);
+    else if (taskId) router.push(`/kanban?task=${taskId}`);
   };
 
   return (
@@ -54,7 +55,7 @@ export function NotificationBell() {
           {notifications.map(n => (
             <button
               key={n.id}
-              onClick={() => openNotification(n.id, n.read, n.taskId)}
+              onClick={() => openNotification(n.id, n.read, n.taskId, n.link)}
               className={`w-full text-left px-4 py-3 flex gap-3 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors ${!n.read ? "bg-blue-50/50 dark:bg-blue-500/10" : ""}`}
             >
               <div className="mt-0.5 shrink-0">{typeIcon[n.type] || typeIcon.other}</div>

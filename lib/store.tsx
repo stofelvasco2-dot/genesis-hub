@@ -133,7 +133,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (roleRes.data) setRoles(roleRes.data.map(r => r.name));
     if (notifRes.data) {
       setNotifications(notifRes.data.map((n: any) => ({
-        id: n.id, userId: n.user_id, taskId: n.task_id, title: n.title,
+        id: n.id, userId: n.user_id, taskId: n.task_id, link: n.link ?? undefined, title: n.title,
         message: n.message, type: n.type, read: n.read, createdAt: n.created_at,
       })));
     }
@@ -281,7 +281,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setNotifications(prev => {
             if (prev.some(existing => existing.id === n.id)) return prev;
             return [{
-              id: n.id, userId: n.user_id, taskId: n.task_id, title: n.title,
+              id: n.id, userId: n.user_id, taskId: n.task_id, link: n.link ?? undefined, title: n.title,
               message: n.message, type: n.type, read: n.read, createdAt: n.created_at,
             }, ...prev];
           });

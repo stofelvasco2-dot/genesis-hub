@@ -84,6 +84,7 @@ export type Notification = {
   taskId?: string;
   title: string;
   message?: string;
+  link?: string;
   type: 'assigned' | 'stage_owner' | 'commented' | 'due_date_changed' | 'mentioned' | 'other';
   read: boolean;
   createdAt: string;

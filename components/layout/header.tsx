@@ -24,7 +24,7 @@ export function Header({ toggleSidebar, isSidebarOpen, isMobile, ferramenta }: {
       
       <div className="flex items-center gap-2 sm:gap-4 ml-4 shrink-0">
         <ThemeToggle />
-        {!comercial && <NotificationBell />}
+        <NotificationBell />
         {!comercial && <Button 
           onClick={() => setIsModalOpen(true)} 
           className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3 sm:px-4 py-2 rounded-md text-sm font-semibold transition-colors shadow-sm"

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { User } from "@/lib/types";
+
 import {
   CATEGORIAS_ESTOQUE,
   EstItem,
@@ -16,8 +16,10 @@ import {
   quantidadeComprometida,
   EstAlocacao,
   EstEvento,
-  EstResponsavel,
+  EstDefeito,
+  EstSolicitante,
   LinhaEvento,
+  defeitoAtivo,
 } from "@/lib/estoque";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -153,15 +155,16 @@ export function ItemFormModal({
 
 /* ---------------- Evento (com várias linhas) ---------------- */
 
-type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel: string; devolver_ate: string };
+type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel: string; setor: string; devolver_ate: string };
 
 export function EventoFormModal({
   open,
   onOpenChange,
   itens,
   alocacoes,
-  users,
-  responsaveis,
+  solicitantes,
+  defeitos,
+  saldos,
   evento,
   itemInicial,
   onCriar,
@@ -171,8 +174,9 @@ export function EventoFormModal({
   onOpenChange: (o: boolean) => void;
   itens: EstItem[];
   alocacoes: EstAlocacao[];
-  users: User[];
-  responsaveis: EstResponsavel[];
+  solicitantes: EstSolicitante[];
+  defeitos: EstDefeito[];
+  saldos: Map<string, number>;
   /** Se informado, apenas adiciona linhas a esse evento. */
   evento?: EstEvento | null;
   itemInicial?: string;
@@ -182,7 +186,7 @@ export function EventoFormModal({
   ) => Promise<string | null>;
   onAdicionar: (ev: EstEvento, linhas: LinhaEvento[]) => Promise<string | null>;
 }) {
-  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel: "", devolver_ate: "" });
+  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel: "", setor: "", devolver_ate: "" });
 
   const [nome, setNome] = useState("");
   const [localEv, setLocalEv] = useState("");
@@ -209,7 +213,7 @@ export function EventoFormModal({
   function livreDoItem(itemId: string) {
     const item = itens.find((i) => i.id === itemId);
     if (!item || !ini || !fim || fim < ini) return null;
-    return item.quantidade_total - quantidadeComprometida(item, alocacoes, ini, fim);
+    return item.quantidade_total - defeitoAtivo(item.id, defeitos) - quantidadeComprometida(item, alocacoes, ini, fim, undefined, saldos);
   }
 
   async function submit(e: React.FormEvent) {
@@ -223,17 +227,15 @@ export function EventoFormModal({
       const q = parseInt(l.quantidade) || 0;
       if (q <= 0) return toast.error("Quantidade inválida em um dos itens.");
       const nomeResp = l.responsavel.trim();
-      if (!nomeResp) return toast.error("Informe o responsável de cada item.");
-      // Se o nome bate com alguém do hub, vincula; senão fica só o nome digitado.
-      const doHub = users.find((u) => u.name.trim().toLowerCase() === nomeResp.toLowerCase());
+      if (!nomeResp) return toast.error("Informe o solicitante de cada item.");
       const devolverAte = l.devolver_ate || fim;
       if (devolverAte < ini) return toast.error("A data de devolução não pode ser antes do início do evento.");
       out.push({
         item_id: l.item_id,
         devolver_ate: devolverAte,
         quantidade: q,
-        responsavel_id: doHub?.id ?? null,
-        responsavel_nome: doHub?.name ?? nomeResp,
+        solicitante_nome: nomeResp,
+        setor: l.setor.trim() || null,
       });
     }
     setSaving(true);
@@ -281,25 +283,23 @@ export function EventoFormModal({
             </>
           )}
 
-          <datalist id="est-responsaveis">
-            {Array.from(
-              new Set([...responsaveis.map((r) => r.nome), ...users.filter((u) => u.active !== false).map((u) => u.name)])
-            ).map((n) => (
-              <option key={n} value={n} />
+          <datalist id="est-solicitantes">
+            {solicitantes.map((s) => (
+              <option key={s.id} value={s.nome} label={s.setor ?? undefined} />
             ))}
           </datalist>
           <div className="space-y-2">
-            <Label>Materiais do evento: responsável, item, quantidade e devolver até</Label>
+            <Label>Materiais do evento: solicitante, item, quantidade e devolver até</Label>
             {linhas.map((l) => {
               const livre = l.item_id ? livreDoItem(l.item_id) : null;
               return (
                 <div key={l.key} className="space-y-1">
                   <div className="grid grid-cols-[1fr_1fr_72px_140px_auto] gap-2">
                     <Input
-                      list="est-responsaveis"
+                      list="est-solicitantes"
                       value={l.responsavel}
                       onChange={(e) => setLinha(l.key, { responsavel: e.target.value })}
-                      placeholder="Responsável (digite o nome)"
+                      placeholder="Solicitante (busque ou digite)"
                     />
                     <select className={selectCls} value={l.item_id} onChange={(e) => setLinha(l.key, { item_id: e.target.value })}>
                       <option value="">Item...</option>
@@ -334,6 +334,23 @@ export function EventoFormModal({
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </div>
+                  {l.responsavel.trim() &&
+                    (() => {
+                      const norm = (t: string) =>
+                        t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+                      const existe = solicitantes.some((s) => norm(s.nome) === norm(l.responsavel));
+                      return existe ? null : (
+                        <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400">
+                          Novo solicitante: &quot;{l.responsavel.trim()}&quot; será cadastrado.
+                          <Input
+                            className="h-7 max-w-48 text-xs"
+                            placeholder="Setor (opcional)"
+                            value={l.setor}
+                            onChange={(e) => setLinha(l.key, { setor: e.target.value })}
+                          />
+                        </div>
+                      );
+                    })()}
                   {livre !== null && (
                     <p className={`text-xs ${(parseInt(l.quantidade) || 0) > livre ? "text-red-500 font-semibold" : "text-muted-foreground"}`}>
                       Disponível no período: {Math.max(livre, 0)} un.
@@ -378,9 +395,9 @@ export function MovimentoModal({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   item: EstItem | null;
-  onSave: (item: EstItem, tipo: "entrada" | "perda" | "ajuste", qtd: number, motivo: string) => Promise<string | null>;
+  onSave: (item: EstItem, tipo: "entrada" | "perda" | "ajuste" | "encontrado", qtd: number, motivo: string) => Promise<string | null>;
 }) {
-  const [tipo, setTipo] = useState<"entrada" | "perda" | "ajuste">("entrada");
+  const [tipo, setTipo] = useState<"entrada" | "perda" | "ajuste" | "encontrado">("entrada");
   const [qtd, setQtd] = useState("1");
   const [motivo, setMotivo] = useState("");
   const [saving, setSaving] = useState(false);
@@ -418,7 +435,8 @@ export function MovimentoModal({
               <Label>Tipo</Label>
               <select className={selectCls} value={tipo} onChange={(e) => setTipo(e.target.value as any)}>
                 <option value="entrada">Entrada (compra/reposição)</option>
-                <option value="perda">Perda / dano</option>
+                <option value="perda">Perda / extravio</option>
+                <option value="encontrado">Encontrado (volta ao estoque)</option>
                 <option value="ajuste">Ajuste (+/−)</option>
               </select>
             </div>
@@ -544,38 +562,139 @@ export function CategoriasModal({
   );
 }
 
-/* ---------------- Confirmar devolução ---------------- */
+/* ---------------- Devolução em etapas ---------------- */
 
 export function DevolucaoModal({
   open,
   onOpenChange,
   titulo,
+  saldo,
   onConfirm,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   titulo: string;
-  onConfirm: (comProblema: boolean, nota: string) => Promise<string | null>;
+  /** Quanto ainda falta devolver. */
+  saldo: number;
+  onConfirm: (devolvida: number, defeito: number, extraviada: number, obs: string) => Promise<string | null>;
 }) {
-  const [problema, setProblema] = useState<boolean | null>(null);
+  const [ok, setOk] = useState("0");
+  const [defeito, setDefeito] = useState("0");
+  const [extraviada, setExtraviada] = useState("0");
   const [nota, setNota] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setProblema(null);
+      setOk(String(saldo));
+      setDefeito("0");
+      setExtraviada("0");
       setNota("");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const n = (s: string) => Math.max(parseInt(s) || 0, 0);
+  const total = n(ok) + n(defeito) + n(extraviada);
+  const restara = saldo - total;
+  const problema = n(defeito) + n(extraviada) > 0;
+
+  async function confirmar() {
+    if (total <= 0) return toast.error("Informe pelo menos uma unidade.");
+    if (total > saldo) return toast.error(`Faltam só ${saldo} un. para devolver.`);
+    if (problema && !nota.trim()) return toast.error("Descreva o que aconteceu com as unidades com defeito ou extraviadas.");
+    setSaving(true);
+    const err = await onConfirm(n(ok), n(defeito), n(extraviada), nota.trim());
+    setSaving(false);
+    if (err) return toast.error(err);
+    toast.success(restara > 0 ? `Devolução parcial registrada (faltam ${restara}).` : "Devolução registrada.");
+    onOpenChange(false);
+  }
+
+  const campo = (label: string, v: string, set: (s: string) => void, hint?: string) => (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      <Input type="number" min={0} max={saldo} value={v} onChange={(e) => set(e.target.value)} />
+      {hint && <p className="text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Registrar devolução</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          {titulo} — faltam <strong>{saldo}</strong> un. para voltar.
+        </p>
+        <div className="grid grid-cols-3 gap-3">
+          {campo("Voltaram OK", ok, setOk)}
+          {campo("Com defeito", defeito, setDefeito, "Ficam em Defeitos")}
+          {campo("Extraviadas", extraviada, setExtraviada, "Baixam do estoque")}
+        </div>
+        {restara > 0 && total > 0 && (
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            Devolução parcial: {restara} un. continuam com o solicitante e a reserva segue aberta.
+          </p>
+        )}
+        <div className="space-y-1.5">
+          <Label>{problema ? "O que aconteceu? (obrigatório)" : "Observação (opcional)"}</Label>
+          <Textarea
+            value={nota}
+            onChange={(e) => setNota(e.target.value)}
+            rows={3}
+            placeholder={problema ? "Ex.: 2 balões estourados, tenda com a lona rasgada" : ""}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancelar
+          </Button>
+          <Button type="button" disabled={saving || total <= 0} onClick={confirmar}>
+            Confirmar devolução
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ---------------- Registrar defeito direto do catálogo ---------------- */
+
+export function DefeitoModal({
+  open,
+  onOpenChange,
+  item,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  item: EstItem | null;
+  onSave: (itemId: string, qtd: number, desc: string) => Promise<string | null>;
+}) {
+  const [qtd, setQtd] = useState("1");
+  const [desc, setDesc] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setQtd("1");
+      setDesc("");
     }
   }, [open]);
 
-  async function confirmar() {
-    if (problema === null) return toast.error("Informe se voltou com problema ou não.");
-    if (problema && !nota.trim()) return toast.error("Descreva o problema (dano, falta de peça...).");
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!item) return;
+    const q = parseInt(qtd) || 0;
+    if (q <= 0) return toast.error("Quantidade inválida.");
+    if (!desc.trim()) return toast.error("Descreva o defeito.");
     setSaving(true);
-    const err = await onConfirm(problema, nota.trim());
+    const err = await onSave(item.id, q, desc.trim());
     setSaving(false);
     if (err) return toast.error(err);
-    toast.success(problema ? "Devolução com problema registrada." : "Devolução registrada.");
+    toast.success("Defeito registrado.");
     onOpenChange(false);
   }
 
@@ -583,40 +702,186 @@ export function DevolucaoModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Confirmar devolução</DialogTitle>
+          <DialogTitle>Registrar defeito — {item?.nome}</DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">{titulo}</p>
-        <div className="grid grid-cols-2 gap-2">
-          <Button type="button" variant={problema === false ? "default" : "outline"} onClick={() => setProblema(false)}>
-            Voltou tudo certo
-          </Button>
-          <Button
-            type="button"
-            variant={problema === true ? "destructive" : "outline"}
-            onClick={() => setProblema(true)}
-          >
-            Voltou com problema
-          </Button>
-        </div>
-        {problema !== null && (
+        <form onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label>{problema ? "O que aconteceu? (obrigatório)" : "Observação (opcional)"}</Label>
-            <Textarea
-              value={nota}
-              onChange={(e) => setNota(e.target.value)}
-              rows={3}
-              placeholder={problema ? "Ex.: 2 balões estourados, tenda com a lona rasgada" : ""}
-            />
+            <Label>Quantas unidades</Label>
+            <Input type="number" min={1} value={qtd} onChange={(e) => setQtd(e.target.value)} />
           </div>
+          <div className="space-y-1.5">
+            <Label>O que aconteceu?</Label>
+            <Textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              Registrar
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ---------------- Decidir defeito (apto / descartar) ---------------- */
+
+export function DecidirDefeitoModal({
+  defeito,
+  itemNome,
+  podeDescartar,
+  onClose,
+  onDecidir,
+}: {
+  defeito: EstDefeito | null;
+  itemNome: string;
+  podeDescartar: boolean;
+  onClose: () => void;
+  onDecidir: (id: string, decisao: "apto" | "descartado", obs: string) => Promise<string | null>;
+}) {
+  const [obs, setObs] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setObs(""), [defeito?.id]);
+
+  async function decidir(d: "apto" | "descartado") {
+    if (!defeito) return;
+    if (!obs.trim()) return toast.error("Escreva uma observação sobre a decisão.");
+    setSaving(true);
+    const err = await onDecidir(defeito.id, d, obs.trim());
+    setSaving(false);
+    if (err) return toast.error(err);
+    toast.success(d === "apto" ? "Item marcado como apto." : "Item descartado e baixado do estoque.");
+    onClose();
+  }
+
+  return (
+    <Dialog open={!!defeito} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Defeito — {itemNome}</DialogTitle>
+        </DialogHeader>
+        {defeito && (
+          <p className="text-sm text-muted-foreground">
+            {defeito.quantidade} un. · {defeito.descricao}
+            {defeito.solicitante_nome ? ` · último solicitante: ${defeito.solicitante_nome}` : ""}
+          </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+        <div className="space-y-1.5">
+          <Label>Observação da decisão (obrigatória)</Label>
+          <Textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={3} placeholder="Ex.: consertado, testado e funcionando" />
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="button" disabled={saving || problema === null} onClick={confirmar}>
-            Confirmar devolução
+          {podeDescartar && (
+            <Button type="button" variant="destructive" disabled={saving} onClick={() => decidir("descartado")}>
+              Descartar (baixa)
+            </Button>
+          )}
+          <Button type="button" disabled={saving} onClick={() => decidir("apto")}>
+            Marcar apto
           </Button>
         </div>
+        {!podeDescartar && (
+          <p className="text-[11px] text-muted-foreground">Só Gestor ou Admin master pode descartar.</p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ---------------- Editar reserva ---------------- */
+
+export function EditarAlocacaoModal({
+  alocacao,
+  solicitantes,
+  onClose,
+  onSave,
+}: {
+  alocacao: EstAlocacao | null;
+  solicitantes: EstSolicitante[];
+  onClose: () => void;
+  onSave: (id: string, dados: Record<string, unknown>) => Promise<string | null>;
+}) {
+  const [qtd, setQtd] = useState("1");
+  const [prazo, setPrazo] = useState("");
+  const [solic, setSolic] = useState("");
+  const [obs, setObs] = useState("");
+  const [saving, setSaving] = useState(false);
+  const retirada = alocacao?.status === "retirado";
+
+  useEffect(() => {
+    if (!alocacao) return;
+    setQtd(String(alocacao.quantidade));
+    setPrazo(alocacao.devolver_ate ?? alocacao.data_fim);
+    setSolic(alocacao.responsavel_nome ?? "");
+    setObs(alocacao.observacoes ?? "");
+  }, [alocacao]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!alocacao) return;
+    setSaving(true);
+    const dados: Record<string, unknown> = { devolver_ate: prazo, observacoes: obs };
+    if (!retirada) {
+      dados.quantidade = parseInt(qtd) || 0;
+      dados.solicitante_nome = solic;
+    }
+    const err = await onSave(alocacao.id, dados);
+    setSaving(false);
+    if (err) return toast.error(err);
+    toast.success("Reserva atualizada.");
+    onClose();
+  }
+
+  return (
+    <Dialog open={!!alocacao} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Editar reserva</DialogTitle>
+        </DialogHeader>
+        {retirada && (
+          <p className="text-xs text-muted-foreground">Já foi retirada: só dá para mudar o prazo e as observações.</p>
+        )}
+        <form onSubmit={submit} className="space-y-4">
+          {!retirada && (
+            <div className="grid grid-cols-[1fr_90px] gap-3">
+              <div className="space-y-1.5">
+                <Label>Solicitante</Label>
+                <Input list="est-solic-edit" value={solic} onChange={(e) => setSolic(e.target.value)} />
+                <datalist id="est-solic-edit">
+                  {solicitantes.map((s) => (
+                    <option key={s.id} value={s.nome} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Qtd</Label>
+                <Input type="number" min={1} value={qtd} onChange={(e) => setQtd(e.target.value)} />
+              </div>
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label>Devolver até</Label>
+            <Input type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Observações</Label>
+            <Textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={2} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              Salvar
+            </Button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

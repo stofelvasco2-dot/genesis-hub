@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { EstResponsavel } from "@/lib/estoque";
+import { EstResponsavel, EstSolicitante } from "@/lib/estoque";
 import { supabase } from "@/lib/supabase";
 import { User } from "@/lib/types";
 
@@ -21,6 +21,8 @@ export function ConfiguracoesEstoque({
   onAdd,
   onRemove,
   onCategorias,
+  solicitantes,
+  onSalvarSolicitante,
 }: {
   users: User[];
   userId?: string;
@@ -28,6 +30,8 @@ export function ConfiguracoesEstoque({
   onAdd: (r: { nome: string; email: string | null; user_id: string | null; externo: boolean }) => Promise<string | null>;
   onRemove: (id: string) => Promise<string | null>;
   onCategorias: () => void;
+  solicitantes: EstSolicitante[];
+  onSalvarSolicitante: (id: string, d: { nome?: string; setor?: string | null; telefone?: string | null }) => Promise<string | null>;
 }) {
   const [hubId, setHubId] = useState("");
   const [nome, setNome] = useState("");
@@ -184,6 +188,42 @@ export function ConfiguracoesEstoque({
           ))}
           {responsaveis.length === 0 && (
             <li className="p-6 text-center text-sm text-muted-foreground">Nenhum responsável cadastrado ainda.</li>
+          )}
+        </ul>
+      </section>
+
+      <section className="rounded-lg border bg-card">
+        <div className="p-5 border-b">
+          <div className="font-semibold">Solicitantes</div>
+          <p className="text-sm text-muted-foreground">
+            Quem pede material pelo setor (sem login). São cadastrados sozinhos ao reservar. Complete setor e telefone para
+            aparecerem nos avisos de atraso.
+          </p>
+        </div>
+        <ul className="divide-y">
+          {solicitantes.map((s) => (
+            <li key={s.id} className="grid grid-cols-[1fr_1fr_1fr] gap-2 p-3 items-center">
+              {(["nome", "setor", "telefone"] as const).map((campo) => (
+                <Input
+                  key={campo}
+                  className="h-8"
+                  placeholder={campo === "nome" ? "Nome" : campo === "setor" ? "Setor" : "Telefone"}
+                  defaultValue={s[campo] ?? ""}
+                  onBlur={async (e) => {
+                    const v = e.target.value;
+                    if (v === (s[campo] ?? "")) return;
+                    const err = await onSalvarSolicitante(s.id, { [campo]: v });
+                    if (err) {
+                      toast.error(err);
+                      e.target.value = s[campo] ?? "";
+                    } else toast.success("Salvo.");
+                  }}
+                />
+              ))}
+            </li>
+          ))}
+          {solicitantes.length === 0 && (
+            <li className="p-6 text-center text-sm text-muted-foreground">Nenhum solicitante ainda.</li>
           )}
         </ul>
       </section>

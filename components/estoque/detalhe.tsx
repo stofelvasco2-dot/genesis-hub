@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   EstAlocacao,
+  EstDevolucao,
   EstEvento,
   EstItem,
   EstMov,
@@ -42,6 +43,8 @@ export function DetalheAlocacao({
   outrasLinhas,
   itensById,
   movs,
+  devolucoes,
+  saldo,
   users,
   acoes,
   onClose,
@@ -53,13 +56,16 @@ export function DetalheAlocacao({
   outrasLinhas: EstAlocacao[];
   itensById: Map<string, EstItem>;
   movs: EstMov[];
+  devolucoes: EstDevolucao[];
+  saldo: number;
   users: User[];
   acoes: ReactNode;
   onClose: () => void;
   onSelect: (id: string) => void;
 }) {
   const a = alocacao;
-  const atrasada = a ? estaAtrasada(a) : false;
+  const atrasada = a ? estaAtrasada(a, new Map([[a.id, saldo]])) : false;
+  const etapas = a ? devolucoes.filter((d) => d.alocacao_id === a.id) : [];
   const historico = a ? movs.filter((m) => m.alocacao_id === a.id) : [];
 
   return (
@@ -94,7 +100,7 @@ export function DetalheAlocacao({
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
               {atrasada && (
                 <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
-                  Devolução atrasada: o prazo era {fmtData(prazoDevolucao(a))} e o item ainda não voltou.
+                  Devolução atrasada: o prazo era {fmtData(prazoDevolucao(a))} e ainda faltam {saldo} un. voltar.
                 </div>
               )}
 
@@ -107,15 +113,22 @@ export function DetalheAlocacao({
                   <Campo icon={CalendarDays} label="Devolver até">
                     {fmtData(prazoDevolucao(a))}
                   </Campo>
-                  <Campo icon={UserIcon} label="Responsável">
+                  <Campo icon={UserIcon} label="Solicitante">
                     {a.responsavel_nome ?? "—"}
                   </Campo>
                   <Campo icon={MapPin} label="Local do evento">
                     {a.local_evento || evento?.local_evento || "—"}
                   </Campo>
-                  <Campo icon={Hash} label="Quantidade pedida">
+                  <Campo icon={Hash} label="Quantidade">
                     {a.quantidade} un.
+                    {a.status === "retirado" || etapas.length > 0 ? ` · já voltaram ${a.quantidade - saldo} · faltam ${saldo}` : ""}
                   </Campo>
+                  {a.retirado_em && (
+                    <Campo icon={CalendarDays} label="Retirado em">
+                      {fmtHora(a.retirado_em)}
+                      {a.retirado_por ? ` · ${users.find((u) => u.id === a.retirado_por)?.name ?? ""}` : ""}
+                    </Campo>
+                  )}
                   <Campo icon={Package} label="Item">
                     {item ? `${item.categoria}${item.local_armazenamento ? ` · ${item.local_armazenamento}` : ""}` : "—"}
                   </Campo>
@@ -174,7 +187,7 @@ export function DetalheAlocacao({
                     <li key={m.id} className="relative">
                       <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-muted-foreground" />
                       <div className="text-sm font-medium">
-                        {MOV_LABEL[m.tipo]} · {Math.abs(m.quantidade)} un.
+                        {MOV_LABEL[m.tipo]}{m.tipo === "edicao" ? "" : ` · ${Math.abs(m.quantidade)} un.`}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {fmtHora(m.created_at)}
@@ -188,6 +201,60 @@ export function DetalheAlocacao({
             </div>
           </>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ---------------- Histórico completo de um item (popup grande) ---------------- */
+
+export function HistoricoItemModal({
+  item,
+  movs,
+  users,
+  filtroSolicitante,
+  onClose,
+}: {
+  item: EstItem | null;
+  movs: EstMov[];
+  users: User[];
+  /** Se informado, mostra só o que envolve esse solicitante. */
+  filtroSolicitante?: string | null;
+  onClose: () => void;
+}) {
+  const lista = item
+    ? movs.filter((m) => m.item_id === item.id && (!filtroSolicitante || m.solicitante_nome === filtroSolicitante))
+    : [];
+  return (
+    <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-3xl max-h-[88vh] overflow-y-auto">
+        <DialogTitle className="text-xl font-bold">
+          Histórico — {item?.nome}
+          {filtroSolicitante ? <span className="text-muted-foreground font-normal"> · {filtroSolicitante}</span> : null}
+        </DialogTitle>
+        {item && (
+          <p className="text-sm text-muted-foreground">
+            {item.categoria} · total {item.quantidade_total} un.
+          </p>
+        )}
+        <ol className="relative ml-2 space-y-4 border-l pl-5">
+          {lista.map((m) => (
+            <li key={m.id} className="relative">
+              <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-primary" />
+              <div className="text-sm font-medium">
+                {MOV_LABEL[m.tipo]}
+                {m.tipo === "edicao" ? "" : ` · ${Math.abs(m.quantidade)} un.`}
+                {m.solicitante_nome ? <span className="text-muted-foreground font-normal"> · {m.solicitante_nome}</span> : null}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {fmtHora(m.created_at)}
+                {m.user_id ? ` · registrado por ${users.find((u) => u.id === m.user_id)?.name ?? ""}` : ""}
+              </div>
+              {m.motivo && <div className="mt-0.5 text-sm text-muted-foreground">{m.motivo}</div>}
+            </li>
+          ))}
+          {lista.length === 0 && <li className="text-sm text-muted-foreground">Sem registros.</li>}
+        </ol>
       </DialogContent>
     </Dialog>
   );

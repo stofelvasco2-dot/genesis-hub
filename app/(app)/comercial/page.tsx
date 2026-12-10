@@ -45,8 +45,19 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfiguracoesEstoque } from "@/components/estoque/configuracoes";
+import { HistoricoItemModal } from "@/components/estoque/detalhe";
 import { DetalheAlocacao } from "@/components/estoque/detalhe";
-import { CategoriasModal, DevolucaoModal, EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
+import {
+  CategoriasModal,
+  DecidirDefeitoModal,
+  DefeitoModal,
+  EditarAlocacaoModal,
+  DevolucaoModal,
+  EventoFormModal,
+  ItemFormModal,
+  MovimentoModal,
+} from "@/components/estoque/forms";
+import { EstDefeito } from "@/lib/estoque";
 import { cn } from "@/lib/utils";
 
 type Aba = "geral" | "agenda" | "itens" | "historico" | "config";
@@ -73,10 +84,10 @@ export default function EstoquePage() {
 
 const TITULOS: Record<Aba, { titulo: string; sub: string }> = {
   geral: { titulo: "Visão geral", sub: "Resumo do estoque, quem está com o quê agora e os próximos eventos." },
-  agenda: { titulo: "Agenda", sub: "Eventos, datas, responsáveis e o que cada um levou." },
+  agenda: { titulo: "Agenda", sub: "Eventos, datas, solicitantes e o que cada um levou." },
   itens: { titulo: "Itens", sub: "Catálogo de materiais, quantidades e categorias." },
-  historico: { titulo: "Histórico", sub: "Tudo que entrou, saiu e voltou do estoque." },
-  config: { titulo: "Configurações", sub: "Responsáveis do estoque, convites e categorias." },
+  historico: { titulo: "Histórico", sub: "Tudo que entrou, saiu, voltou e deu defeito, por item ou por evento." },
+  config: { titulo: "Configurações", sub: "Responsáveis do estoque, solicitantes, convites e categorias." },
 };
 
 function EstoqueConteudo() {
@@ -85,7 +96,7 @@ function EstoqueConteudo() {
   // Admin master e Gestores do Comercial configuram responsáveis e convites.
   const podeConfigurar = isAdminMaster || nivelEm("comercial") === "Gestor";
   // Todos os usuários podem excluir itens, eventos e reservas.
-  const podeGerir = true;
+  const podeGerir = isAdminMaster || nivelEm("comercial") === "Gestor";
 
   // A aba vem do menu lateral (?aba=agenda, ?aba=itens...).
   const abaUrl = (useSearchParams().get("aba") as Aba | null) ?? "geral";
@@ -99,17 +110,34 @@ function EstoqueConteudo() {
   const [eventoModal, setEventoModal] = useState<{ open: boolean; evento?: EstEvento | null; itemId?: string }>({ open: false });
   const [movItem, setMovItem] = useState<EstItem | null>(null);
   const [mes, setMes] = useState(new Date());
+  const [itensVista, setItensVista] = useState<"catalogo" | "defeitos">("catalogo");
+  const [mostrarArquivados, setMostrarArquivados] = useState(false);
+  const [editando, setEditando] = useState<EstAlocacao | null>(null);
+  const [defItem, setDefItem] = useState<EstItem | null>(null);
+  const [decidir, setDecidir] = useState<EstDefeito | null>(null);
+  const [histView, setHistView] = useState<"linha" | "item" | "evento">("linha");
+  const [histBusca, setHistBusca] = useState("");
+  const [histTipo, setHistTipo] = useState("");
+  const [histItem, setHistItem] = useState<{ id: string; solic: string | null } | null>(null);
 
   const itemById = useMemo(() => new Map(est.itens.map((i) => [i.id, i])), [est.itens]);
   const hoje = hojeISO();
 
   const comQuem = est.alocacoes.filter((a) => a.status === "retirado");
-  const atrasadas = comQuem.filter(estaAtrasada);
+  const atrasadas = comQuem.filter((a) => estaAtrasada(a, est.saldos));
+  const emDefeito = est.defeitos.filter((d) => d.status === "em_defeito").reduce((t, d) => t + d.quantidade, 0);
+  const movsFiltrados = est.movs.filter(
+    (m) =>
+      (!histTipo || m.tipo === histTipo) &&
+      `${itemById.get(m.item_id)?.nome ?? ""} ${m.solicitante_nome ?? ""} ${m.motivo ?? ""}`
+        .toLowerCase()
+        .includes(histBusca.toLowerCase())
+  );
   const proximas = est.alocacoes
     .filter((a) => a.status === "reservado" && a.data_fim >= hoje)
     .sort((a, b) => a.data_inicio.localeCompare(b.data_inicio));
   const estoqueBaixo = est.itens.filter(
-    (i) => i.ativo && i.estoque_minimo > 0 && disponivelHoje(i, est.alocacoes) <= i.estoque_minimo
+    (i) => i.ativo && i.estoque_minimo > 0 && disponivelHoje(i, est.alocacoes, est.saldos, est.defeitos) <= i.estoque_minimo
   );
 
   const categorias = est.categorias;
@@ -125,6 +153,7 @@ function EstoqueConteudo() {
 
   const itensFiltrados = est.itens.filter(
     (i) =>
+      (mostrarArquivados || i.ativo) &&
       (!filtroCat || i.categoria === filtroCat) &&
       `${i.nome} ${i.categoria} ${i.local_armazenamento ?? ""}`.toLowerCase().includes(busca.toLowerCase())
   );
@@ -141,10 +170,10 @@ function EstoqueConteudo() {
       <div className="flex flex-wrap gap-1.5 justify-end">
         {a.status === "reservado" && (
           <>
-            <Button size="sm" variant="outline" onClick={() => acao(est.mudarStatus(a, "retirado"), "Retirada registrada.")}>
+            <Button size="sm" variant="outline" onClick={() => acao(est.retirar(a), "Retirada registrada.")}>
               Retirar
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => acao(est.mudarStatus(a, "cancelado"), "Reserva cancelada.")}>
+            <Button size="sm" variant="ghost" onClick={() => acao(est.cancelarReserva(a), "Reserva cancelada.")}>
               Cancelar
             </Button>
           </>
@@ -154,12 +183,17 @@ function EstoqueConteudo() {
             Devolver
           </Button>
         )}
-        {podeGerir && (
+        {(a.status === "reservado" || a.status === "retirado") && (
+          <Button size="sm" variant="ghost" onClick={() => setEditando(a)}>
+            Editar
+          </Button>
+        )}
+        {(podeGerir || a.status === "reservado" || a.status === "cancelado") && (
           <Button
             size="icon"
             variant="ghost"
             title="Excluir"
-            onClick={() => window.confirm("Excluir esta alocação?") && acao(est.excluirAlocacao(a.id), "Alocação excluída.")}
+            onClick={() => window.confirm("Excluir esta reserva e o histórico dela? Não dá para desfazer.") && acao(est.excluirAlocacao(a.id), "Reserva excluída.")}
           >
             <Trash2 className="w-4 h-4" />
           </Button>
@@ -170,7 +204,8 @@ function EstoqueConteudo() {
 
   function AlocacaoRow({ a, mostrarAcoes = true }: { a: EstAlocacao; mostrarAcoes?: boolean }) {
     const item = itemById.get(a.item_id);
-    const atrasada = estaAtrasada(a);
+    const atrasada = estaAtrasada(a, est.saldos);
+    const saldoA = est.saldos.get(a.id) ?? a.quantidade;
     return (
       <TableRow
         onClick={() => setDetalheId(a.id)}
@@ -178,6 +213,9 @@ function EstoqueConteudo() {
       >
         <TableCell className="font-medium">
           {item?.nome ?? "—"} <span className="text-muted-foreground">× {a.quantidade}</span>
+          {a.status === "retirado" && saldoA < a.quantidade && (
+            <div className="text-xs text-amber-600 dark:text-amber-400">faltam {saldoA}</div>
+          )}
         </TableCell>
         <TableCell>
           {a.evento}
@@ -210,7 +248,7 @@ function EstoqueConteudo() {
         <TableHead>Item</TableHead>
         <TableHead>Evento</TableHead>
         <TableHead>Período</TableHead>
-        <TableHead>Responsável</TableHead>
+        <TableHead>Solicitante</TableHead>
         <TableHead>Status</TableHead>
         <TableHead />
       </TableRow>
@@ -250,10 +288,11 @@ function EstoqueConteudo() {
       {/* ---------------- VISÃO GERAL ---------------- */}
       {aba === "geral" && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {[
               { l: "Itens cadastrados", v: est.itens.filter((i) => i.ativo).length, c: "" },
               { l: "Com alguém agora", v: comQuem.length, c: "" },
+              { l: "Em defeito", v: emDefeito, c: emDefeito ? "text-red-500" : "" },
               { l: "Devolução atrasada", v: atrasadas.length, c: atrasadas.length ? "text-red-500" : "" },
               { l: "Estoque baixo", v: estoqueBaixo.length, c: estoqueBaixo.length ? "text-amber-500" : "" },
             ].map((k) => (
@@ -272,7 +311,7 @@ function EstoqueConteudo() {
               <ul className="text-sm space-y-1">
                 {estoqueBaixo.map((i) => (
                   <li key={i.id}>
-                    {i.nome}: {disponivelHoje(i, est.alocacoes)} disponível (mínimo {i.estoque_minimo})
+                    {i.nome}: {disponivelHoje(i, est.alocacoes, est.saldos, est.defeitos)} disponível (mínimo {i.estoque_minimo})
                   </li>
                 ))}
               </ul>
@@ -438,6 +477,84 @@ function EstoqueConteudo() {
 
       {/* ---------------- ITENS ---------------- */}
       {aba === "itens" && (
+        <div className="flex gap-2">
+          <Button size="sm" variant={itensVista === "catalogo" ? "default" : "outline"} onClick={() => setItensVista("catalogo")}>
+            Catálogo
+          </Button>
+          <Button size="sm" variant={itensVista === "defeitos" ? "default" : "outline"} onClick={() => setItensVista("defeitos")}>
+            Defeitos{emDefeito > 0 ? ` (${emDefeito})` : ""}
+          </Button>
+        </div>
+      )}
+
+      {/* ---------------- DEFEITOS ---------------- */}
+      {aba === "itens" && itensVista === "defeitos" && (
+        <div className="border rounded-md bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Item</TableHead>
+                <TableHead className="text-center">Qtd</TableHead>
+                <TableHead>O que aconteceu</TableHead>
+                <TableHead>Último solicitante</TableHead>
+                <TableHead>Registrado</TableHead>
+                <TableHead>Situação</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {est.defeitos.map((d) => (
+                <TableRow key={d.id}>
+                  <TableCell className="font-medium">{itemById.get(d.item_id)?.nome ?? "—"}</TableCell>
+                  <TableCell className="text-center">{d.quantidade}</TableCell>
+                  <TableCell>
+                    {d.descricao}
+                    {d.obs_decisao && <div className="text-xs text-muted-foreground">Decisão: {d.obs_decisao}</div>}
+                  </TableCell>
+                  <TableCell>
+                    {d.solicitante_nome ?? "—"}
+                    {d.evento && <div className="text-xs text-muted-foreground">{d.evento}</div>}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {format(parseISO(d.created_at), "dd/MM/yyyy", { locale: ptBR })}
+                    <div className="text-xs text-muted-foreground">{users.find((u) => u.id === d.registrado_por)?.name ?? ""}</div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant="outline"
+                      className={
+                        d.status === "em_defeito"
+                          ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30"
+                          : d.status === "apto"
+                            ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                            : "bg-slate-500/15 text-slate-500 border-slate-500/30"
+                      }
+                    >
+                      {d.status === "em_defeito" ? "Em defeito" : d.status === "apto" ? "Apto" : "Descartado"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {d.status === "em_defeito" && (
+                      <Button size="sm" variant="outline" onClick={() => setDecidir(d)}>
+                        Decidir
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {est.defeitos.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center h-24 text-muted-foreground">
+                    Nenhum defeito registrado.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {aba === "itens" && itensVista === "catalogo" && (
         <div className="space-y-4">
           <Input
             placeholder="Buscar por nome, categoria ou local..."
@@ -457,6 +574,10 @@ function EstoqueConteudo() {
             <Button size="sm" variant="ghost" onClick={() => setCatModal(true)}>
               Gerenciar categorias
             </Button>
+            <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input type="checkbox" checked={mostrarArquivados} onChange={(e) => setMostrarArquivados(e.target.checked)} />
+              Mostrar arquivados
+            </label>
           </div>
           <div className="border rounded-md bg-card">
             <Table>
@@ -473,11 +594,22 @@ function EstoqueConteudo() {
               </TableHeader>
               <TableBody>
                 {itensFiltrados.map((i) => {
-                  const disp = disponivelHoje(i, est.alocacoes);
+                  const disp = disponivelHoje(i, est.alocacoes, est.saldos, est.defeitos);
+                  const defI = est.defeitos.filter((d) => d.item_id === i.id && d.status === "em_defeito").reduce((t, d) => t + d.quantidade, 0);
                   const baixo = i.estoque_minimo > 0 && disp <= i.estoque_minimo;
                   return (
                     <TableRow key={i.id}>
-                      <TableCell className="font-medium">{i.nome}</TableCell>
+                      <TableCell className="font-medium">
+                        <button className="hover:underline text-left" onClick={() => setHistItem({ id: i.id, solic: null })}>
+                          {i.nome}
+                        </button>
+                        {!i.ativo && <Badge variant="outline" className="ml-2">Arquivado</Badge>}
+                        {defI > 0 && (
+                          <Badge variant="outline" className="ml-2 bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30">
+                            {defI} em defeito
+                          </Badge>
+                        )}
+                      </TableCell>
                       <TableCell>{i.categoria}</TableCell>
                       <TableCell>{i.tipo === "duravel" ? "Durável" : "Consumível"}</TableCell>
                       <TableCell className="text-center">{i.quantidade_total}</TableCell>
@@ -494,14 +626,27 @@ function EstoqueConteudo() {
                           <Button size="icon" variant="ghost" title="Editar" onClick={() => setItemModal({ open: true, item: i })}>
                             <Pencil className="w-4 h-4" />
                           </Button>
+                          <Button size="sm" variant="ghost" title="Registrar defeito" onClick={() => setDefItem(i)}>
+                            Defeito
+                          </Button>
                           {podeGerir && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              title={i.ativo ? "Arquivar (mantém o histórico)" : "Desarquivar"}
+                              onClick={() => acao(est.arquivarItem(i.id, i.ativo), i.ativo ? "Item arquivado." : "Item reativado.")}
+                            >
+                              {i.ativo ? "Arquivar" : "Reativar"}
+                            </Button>
+                          )}
+                          {isAdminMaster && (
                             <Button
                               size="icon"
                               variant="ghost"
-                              title="Excluir"
+                              title="Excluir definitivamente (só sem histórico)"
                               onClick={() =>
-                                window.confirm(`Excluir "${i.nome}" e todo o histórico dele?`) &&
-                                acao(est.excluirItem(i.id), "Item excluído.")
+                                window.confirm(`Excluir "${i.nome}" definitivamente? Só funciona se não tiver histórico.`) &&
+                                acao(est.excluirItemDefinitivo(i.id), "Item excluído.")
                               }
                             >
                               <Trash2 className="w-4 h-4" />
@@ -530,6 +675,8 @@ function EstoqueConteudo() {
         <ConfiguracoesEstoque
           users={users}
           userId={currentUser?.id}
+          solicitantes={est.solicitantes}
+          onSalvarSolicitante={est.salvarSolicitante}
           responsaveis={est.responsaveis}
           onAdd={est.adicionarResponsavel}
           onRemove={est.removerResponsavel}
@@ -539,54 +686,135 @@ function EstoqueConteudo() {
 
       {/* ---------------- HISTÓRICO ---------------- */}
       {aba === "historico" && (
-        <div className="border rounded-md bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Data</TableHead>
-                <TableHead>Item</TableHead>
-                <TableHead>Movimento</TableHead>
-                <TableHead className="text-center">Qtd</TableHead>
-                <TableHead>Motivo</TableHead>
-                <TableHead>Quem</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {est.movs.map((m) => (
-                <TableRow key={m.id}>
-                  <TableCell className="whitespace-nowrap">
-                    {format(parseISO(m.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR })}
-                  </TableCell>
-                  <TableCell>{itemById.get(m.item_id)?.nome ?? "(item removido)"}</TableCell>
-                  <TableCell>{MOV_LABEL[m.tipo]}</TableCell>
-                  <TableCell className="text-center">{m.quantidade}</TableCell>
-                  <TableCell>{m.motivo ?? "—"}</TableCell>
-                  <TableCell>{users.find((u) => u.id === m.user_id)?.name ?? "—"}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title="Apagar este registro do histórico"
-                      onClick={() =>
-                        window.confirm("Apagar este registro do histórico? A quantidade em estoque não muda.") &&
-                        acao(est.excluirMovimentacao(m.id), "Registro apagado.")
-                      }
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {(["linha", "item", "evento"] as const).map((v) => (
+              <Button key={v} size="sm" variant={histView === v ? "default" : "outline"} onClick={() => setHistView(v)}>
+                {v === "linha" ? "Linha do tempo" : v === "item" ? "Por item" : "Por evento"}
+              </Button>
+            ))}
+            <Input
+              placeholder="Buscar item, solicitante, motivo..."
+              value={histBusca}
+              onChange={(e) => setHistBusca(e.target.value)}
+              className="max-w-xs ml-auto"
+            />
+            <select
+              className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              value={histTipo}
+              onChange={(e) => setHistTipo(e.target.value)}
+            >
+              <option value="">Todos os tipos</option>
+              {Object.entries(MOV_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
               ))}
-              {est.movs.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-center h-24 text-muted-foreground">
-                    Sem movimentações registradas.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+            </select>
+          </div>
+
+          {histView === "linha" && (
+            <div className="border rounded-md bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Data</TableHead>
+                    <TableHead>Item</TableHead>
+                    <TableHead>Movimento</TableHead>
+                    <TableHead className="text-center">Qtd</TableHead>
+                    <TableHead>Solicitante</TableHead>
+                    <TableHead>Detalhe</TableHead>
+                    <TableHead>Registrado por</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {movsFiltrados.map((m) => (
+                    <TableRow key={m.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setHistItem({ id: m.item_id, solic: m.solicitante_nome })}>
+                      <TableCell className="whitespace-nowrap">
+                        {format(parseISO(m.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR })}
+                      </TableCell>
+                      <TableCell className="font-medium">{itemById.get(m.item_id)?.nome ?? "(item removido)"}</TableCell>
+                      <TableCell>{MOV_LABEL[m.tipo]}</TableCell>
+                      <TableCell className="text-center">{m.tipo === "edicao" ? "—" : m.quantidade}</TableCell>
+                      <TableCell>{m.solicitante_nome ?? "—"}</TableCell>
+                      <TableCell>{m.motivo ?? "—"}</TableCell>
+                      <TableCell>{users.find((u) => u.id === m.user_id)?.name ?? "—"}</TableCell>
+                    </TableRow>
+                  ))}
+                  {movsFiltrados.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center h-24 text-muted-foreground">
+                        Sem movimentações registradas.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+
+          {histView === "item" && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {est.itens
+                .filter((i) => movsFiltrados.some((m) => m.item_id === i.id))
+                .map((i) => {
+                  const lista = movsFiltrados.filter((m) => m.item_id === i.id);
+                  const solics = Array.from(new Set(lista.map((m) => m.solicitante_nome).filter(Boolean))) as string[];
+                  return (
+                    <div key={i.id} className="rounded-lg border bg-card p-4 space-y-2">
+                      <button className="text-left font-semibold hover:underline" onClick={() => setHistItem({ id: i.id, solic: null })}>
+                        {i.nome}
+                      </button>
+                      <div className="text-xs text-muted-foreground">
+                        {lista.length} registro(s) · último {format(parseISO(lista[0].created_at), "dd/MM/yyyy", { locale: ptBR })}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {solics.map((n) => (
+                          <button
+                            key={n}
+                            onClick={() => setHistItem({ id: i.id, solic: n })}
+                            className="rounded-full border px-2 py-0.5 text-xs hover:bg-muted"
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              {movsFiltrados.length === 0 && <p className="text-sm text-muted-foreground">Sem movimentações registradas.</p>}
+            </div>
+          )}
+
+          {histView === "evento" && (
+            <div className="space-y-3">
+              {est.eventos
+                .slice()
+                .sort((a, b) => b.data_inicio.localeCompare(a.data_inicio))
+                .map((ev) => {
+                  const linhas = est.alocacoes.filter((a) => a.evento_id === ev.id);
+                  if (!linhas.length) return null;
+                  return (
+                    <div key={ev.id} className="border rounded-md bg-card">
+                      <div className="p-3 border-b">
+                        <div className="font-semibold">{ev.nome}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {ev.data_inicio === ev.data_fim ? fmt(ev.data_inicio) : `${fmt(ev.data_inicio)} → ${fmt(ev.data_fim)}`}
+                        </div>
+                      </div>
+                      <Table>
+                        {cabecalhoAloc}
+                        <TableBody>
+                          {linhas.map((a) => (
+                            <AlocacaoRow key={a.id} a={a} mostrarAcoes={false} />
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </div>
       )}
 
@@ -603,8 +831,9 @@ function EstoqueConteudo() {
         onOpenChange={(o) => setEventoModal((x) => ({ ...x, open: o }))}
         itens={est.itens}
         alocacoes={est.alocacoes}
-        users={users}
-        responsaveis={est.responsaveis}
+        solicitantes={est.solicitantes}
+        defeitos={est.defeitos}
+        saldos={est.saldos}
         evento={eventoModal.evento}
         itemInicial={eventoModal.itemId}
         onCriar={est.criarEvento}
@@ -629,6 +858,8 @@ function EstoqueConteudo() {
         })}
         itensById={itemById}
         movs={est.movs}
+        devolucoes={est.devolucoes}
+        saldo={est.saldos.get(detalheId ?? "") ?? 0}
         users={users}
         acoes={(() => {
           const atual = est.alocacoes.find((y) => y.id === detalheId);
@@ -641,7 +872,24 @@ function EstoqueConteudo() {
         open={!!devolver}
         onOpenChange={(o) => !o && setDevolver(null)}
         titulo={devolver ? `${itemById.get(devolver.item_id)?.nome ?? "Item"} × ${devolver.quantidade} — ${devolver.evento}` : ""}
-        onConfirm={(problema, nota) => est.mudarStatus(devolver!, problema ? "problema" : "devolvido", nota || undefined)}
+        saldo={devolver ? (est.saldos.get(devolver.id) ?? devolver.quantidade) : 0}
+        onConfirm={(ok, def, ext, nota) => est.devolver(devolver!, ok, def, ext, nota)}
+      />
+      <EditarAlocacaoModal alocacao={editando} solicitantes={est.solicitantes} onClose={() => setEditando(null)} onSave={est.editarAlocacao} />
+      <DefeitoModal open={!!defItem} onOpenChange={(o) => !o && setDefItem(null)} item={defItem} onSave={est.registrarDefeito} />
+      <DecidirDefeitoModal
+        defeito={decidir}
+        itemNome={itemById.get(decidir?.item_id ?? "")?.nome ?? ""}
+        podeDescartar={podeGerir}
+        onClose={() => setDecidir(null)}
+        onDecidir={est.decidirDefeito}
+      />
+      <HistoricoItemModal
+        item={histItem ? (itemById.get(histItem.id) ?? null) : null}
+        movs={est.movs}
+        users={users}
+        filtroSolicitante={histItem?.solic}
+        onClose={() => setHistItem(null)}
       />
       <MovimentoModal
         open={!!movItem}
