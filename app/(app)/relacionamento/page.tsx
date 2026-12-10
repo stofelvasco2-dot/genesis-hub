@@ -45,7 +45,7 @@ function Conteudo() {
           <FormReativacao opcoesDo={(g) => rel.opcoesDo(g)} onSalvar={rel.salvar} euAcompanho={currentUser?.name ? padronizar(currentUser.name) : undefined} travarAcompanhamento={!gestor} />
         </div>
       ) : aba === "lista" ? (
-        <ListaReativacoes reativacoes={rel.reativacoes} opcoesDo={(g) => rel.opcoesDo(g)} salvar={rel.salvar} excluir={rel.excluir} podeExcluir={gestor} travarAcompanhamento={!gestor} />
+        <ListaReativacoes reativacoes={rel.reativacoes} opcoesDo={(g) => rel.opcoesDo(g)} salvar={rel.salvar} excluir={rel.excluir} podeExcluir={gestor} travarAcompanhamento={!gestor} meuNome={currentUser?.name ? padronizar(currentUser.name) : undefined} />
       ) : aba === "config" ? (
         gestor ? (
           <ConfiguracoesRelacionamento opcoes={rel.opcoes} acoes={rel} />

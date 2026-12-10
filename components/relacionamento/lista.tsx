@@ -18,6 +18,7 @@ export function ListaReativacoes({
   excluir,
   podeExcluir,
   travarAcompanhamento,
+  meuNome,
 }: {
   reativacoes: RelReativacao[];
   opcoesDo: (g: GrupoOpcao) => string[];
@@ -25,15 +26,19 @@ export function ListaReativacoes({
   excluir: (id: string) => Promise<string | null>;
   podeExcluir: boolean;
   travarAcompanhamento?: boolean;
+  /** Nome (padronizado) de quem está logada, para o filtro "Meus". */
+  meuNome?: string;
 }) {
   const [busca, setBusca] = useState("");
   const [mes, setMes] = useState("");
   const [colab, setColab] = useState("");
+  const [soMeus, setSoMeus] = useState(false);
   const [limite, setLimite] = useState(100);
   const [editando, setEditando] = useState<RelReativacao | null>(null);
 
   const meses = useMemo(() => Array.from(new Set(reativacoes.map((r) => r.mes_ref.slice(0, 7)))).sort().reverse(), [reativacoes]);
-  const colabs = useMemo(() => Array.from(new Set(reativacoes.map((r) => r.acompanhamento).filter(Boolean) as string[])).sort(), [reativacoes]);
+  // só as colaboradoras cadastradas no menu "Colaboradoras" (consultores não entram aqui)
+  const colabs = useMemo(() => [...opcoesDo("acompanhamento")].sort(), [opcoesDo]);
 
   const filtradas = useMemo(() => {
     const b = busca.trim().toUpperCase().replace(/[^A-Z0-9 ]/g, "");
@@ -41,9 +46,10 @@ export function ListaReativacoes({
       (r) =>
         (!mes || r.mes_ref.startsWith(mes)) &&
         (!colab || r.acompanhamento === colab) &&
+        (!soMeus || r.acompanhamento === meuNome) &&
         (!b || r.associado.includes(b) || (r.placa ?? "").includes(b))
     );
-  }, [reativacoes, busca, mes, colab]);
+  }, [reativacoes, busca, mes, colab, soMeus, meuNome]);
 
   async function apagar(r: RelReativacao) {
     if (!window.confirm(`Excluir a reativação de ${r.associado}?`)) return;
@@ -55,6 +61,20 @@ export function ListaReativacoes({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
+        {meuNome && (
+          <div className="inline-flex overflow-hidden rounded-md border text-sm">
+            {[{ v: false, n: "Todas" }, { v: true, n: "Minhas" }].map((o) => (
+              <button
+                key={o.n}
+                type="button"
+                onClick={() => { setSoMeus(o.v); setLimite(100); }}
+                className={"h-9 px-3 font-medium transition " + (soMeus === o.v ? "bg-blue-600 text-white" : "hover:bg-muted")}
+              >
+                {o.n}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="relative">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <input value={busca} onChange={(e) => { setBusca(e.target.value); setLimite(100); }} placeholder="Buscar associado ou placa…" className="h-9 w-64 rounded-md border bg-background pl-8 pr-2 text-sm" />
@@ -67,7 +87,7 @@ export function ListaReativacoes({
             </option>
           ))}
         </select>
-        <select className={sel} value={colab} onChange={(e) => { setColab(e.target.value); setLimite(100); }}>
+        <select className={sel} value={colab} disabled={soMeus} onChange={(e) => { setColab(e.target.value); setLimite(100); }}>
           <option value="">Todas as colaboradoras</option>
           {colabs.map((c) => (
             <option key={c}>{c}</option>
