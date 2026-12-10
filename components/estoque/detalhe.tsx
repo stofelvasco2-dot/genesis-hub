@@ -70,7 +70,9 @@ export function DetalheAlocacao({
   const a = alocacao;
   const atrasada = a ? estaAtrasada(a, new Map([[a.id, saldo]])) : false;
   const etapas = a ? devolucoes.filter((d) => d.alocacao_id === a.id) : [];
-  const historico = a ? movs.filter((m) => m.alocacao_id === a.id) : [];
+  const linhaDoTempo = a
+    ? montarHistorico(movs.filter((m) => m.alocacao_id === a.id), etapas, [a]).sort((x, y) => x.quando.localeCompare(y.quando))
+    : [];
 
   return (
     <Dialog open={!!a} onOpenChange={(o) => !o && onClose()}>
@@ -179,26 +181,33 @@ export function DetalheAlocacao({
                 </section>
               )}
 
-              <section className="space-y-2">
+              <section className="space-y-3">
                 <h4 className="text-sm font-semibold">Histórico</h4>
-                <ol className="relative ml-2 space-y-4 border-l pl-5">
+                {a.quantidade > 0 && (a.status !== "reservado" && a.status !== "cancelado") && (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      { l: "Retiradas", v: a.quantidade, c: "" },
+                      { l: "Voltaram OK", v: etapas.reduce((t, d) => t + d.quantidade_devolvida, 0), c: "text-emerald-500" },
+                      { l: "Com defeito / extraviadas", v: `${etapas.reduce((t, d) => t + d.quantidade_defeito, 0)} / ${etapas.reduce((t, d) => t + d.quantidade_extraviada, 0)}`, c: etapas.some((d) => d.quantidade_defeito + d.quantidade_extraviada > 0) ? "text-red-500" : "" },
+                      { l: "Ainda faltam", v: a.status === "retirado" ? saldo : 0, c: a.status === "retirado" && saldo > 0 ? "text-amber-500" : "" },
+                    ].map((c) => (
+                      <div key={c.l} className="rounded-lg border bg-muted/30 p-3">
+                        <div className="text-[11px] leading-tight text-muted-foreground">{c.l}</div>
+                        <div className={cn("mt-1 text-lg font-bold", c.c)}>{c.v}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <ol className="relative ml-2 space-y-5 border-l pl-5">
                   <li className="relative">
-                    <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-primary" />
-                    <div className="text-sm font-medium">Reserva criada</div>
-                    <div className="text-xs text-muted-foreground">{fmtHora(a.created_at)}</div>
+                    <span className="absolute -left-[26px] top-1.5 h-2.5 w-2.5 rounded-full bg-primary" />
+                    <div className="text-sm font-semibold">Reserva criada</div>
+                    <div className="text-xs text-muted-foreground">
+                      {fmtHora(a.created_at)} · {a.quantidade} un. para {a.responsavel_nome ?? "—"}
+                    </div>
                   </li>
-                  {[...historico].reverse().map((m) => (
-                    <li key={m.id} className="relative">
-                      <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-muted-foreground" />
-                      <div className="text-sm font-medium">
-                        {MOV_LABEL[m.tipo]}{m.tipo === "edicao" ? "" : ` · ${m.quantidade > 0 && ["ajuste", "entrada", "encontrado"].includes(m.tipo) ? "+" : m.quantidade < 0 ? "−" : ""}${Math.abs(m.quantidade)} un.`}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {fmtHora(m.created_at)}
-                        {m.user_id ? ` · ${users.find((u) => u.id === m.user_id)?.name ?? ""}` : ""}
-                      </div>
-                      {m.motivo && <div className="mt-0.5 text-sm text-muted-foreground">{m.motivo}</div>}
-                    </li>
+                  {linhaDoTempo.map((e) => (
+                    <LinhaHistorico key={e.id} e={e} users={users} />
                   ))}
                 </ol>
               </section>
