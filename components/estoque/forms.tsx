@@ -210,10 +210,18 @@ export function EventoFormModal({
   const setLinha = (key: number, patch: Partial<LinhaForm>) =>
     setLinhas((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  function livreDoItem(itemId: string) {
+  /** Teto do que ainda dá para pedir nesta linha: disponível no período menos o que as outras linhas do mesmo item já pedem. */
+  function livreDoItem(itemId: string, linha?: LinhaForm) {
     const item = itens.find((i) => i.id === itemId);
     if (!item || !ini || !fim || fim < ini) return null;
-    return item.quantidade_total - defeitoAtivo(item.id, defeitos) - quantidadeComprometida(item, alocacoes, ini, fim, undefined, saldos);
+    const prazo = linha?.devolver_ate || fim;
+    const fimItem = prazo > fim ? prazo : fim;
+    const base =
+      item.quantidade_total - defeitoAtivo(item.id, defeitos) - quantidadeComprometida(item, alocacoes, ini, fimItem, undefined, saldos);
+    const outras = linhas
+      .filter((x) => x.key !== linha?.key && x.item_id === itemId)
+      .reduce((t, x) => t + (parseInt(x.quantidade) || 0), 0);
+    return base - outras;
   }
 
   async function submit(e: React.FormEvent) {
@@ -225,7 +233,9 @@ export function EventoFormModal({
     const out: LinhaEvento[] = [];
     for (const l of validas) {
       const q = parseInt(l.quantidade) || 0;
-      if (q <= 0) return toast.error("Quantidade inválida em um dos itens.");
+      if (q <= 0) return toast.error("Quantidade inválida em um dos itens (ou item sem estoque disponível no período).");
+      const teto = livreDoItem(l.item_id, l);
+      if (teto !== null && q > Math.max(teto, 0)) return toast.error(`Só ${Math.max(teto, 0)} un. disponíveis para um dos itens.`);
       const nomeResp = l.responsavel.trim();
       if (!nomeResp) return toast.error("Informe o solicitante de cada item.");
       const devolverAte = l.devolver_ate || fim;
@@ -292,7 +302,7 @@ export function EventoFormModal({
           <div className="space-y-2">
             <Label>Materiais do evento: solicitante, item, quantidade e devolver até</Label>
             {linhas.map((l) => {
-              const livre = l.item_id ? livreDoItem(l.item_id) : null;
+              const livre = l.item_id ? livreDoItem(l.item_id, l) : null;
               return (
                 <div key={l.key} className="space-y-1">
                   <div className="grid grid-cols-[1fr_1fr_72px_140px_auto] gap-2">
@@ -302,7 +312,18 @@ export function EventoFormModal({
                       onChange={(e) => setLinha(l.key, { responsavel: e.target.value })}
                       placeholder="Solicitante (busque ou digite o nome)"
                     />
-                    <select className={selectCls} value={l.item_id} onChange={(e) => setLinha(l.key, { item_id: e.target.value })}>
+                    <select
+                      className={selectCls}
+                      value={l.item_id}
+                      onChange={(e) => {
+                        const teto = livreDoItem(e.target.value, { ...l, item_id: e.target.value });
+                        const atual = parseInt(l.quantidade) || 1;
+                        setLinha(l.key, {
+                          item_id: e.target.value,
+                          quantidade: String(teto !== null && atual > Math.max(teto, 0) ? Math.max(teto, 0) : atual),
+                        });
+                      }}
+                    >
                       <option value="">Item...</option>
                       {itens
                         .filter((i) => i.ativo)
@@ -315,8 +336,16 @@ export function EventoFormModal({
                     <Input
                       type="number"
                       min={1}
+                      max={livre !== null ? Math.max(livre, 0) : undefined}
                       value={l.quantidade}
-                      onChange={(e) => setLinha(l.key, { quantidade: e.target.value })}
+                      onChange={(e) => {
+                        const teto = livre !== null ? Math.max(livre, 0) : Infinity;
+                        const v = e.target.value;
+                        if (v !== "" && (parseInt(v) || 0) > teto) {
+                          toast.error(`Só ${teto} un. disponíveis nesse período.`);
+                          setLinha(l.key, { quantidade: String(teto) });
+                        } else setLinha(l.key, { quantidade: v });
+                      }}
                     />
                     <Input
                       type="date"
