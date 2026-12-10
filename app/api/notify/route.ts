@@ -1,12 +1,23 @@
 import { NextResponse } from "next/server";
 import { LOGO_URL } from "@/lib/branding";
+import { ehUuid, escaparHtml, usuarioDaRequisicao } from "@/lib/api-auth";
 
 // Envia e-mail de notificação via Resend. A RESEND_API_KEY nunca é exposta
 // ao navegador — só existe aqui no servidor, igual à SUPABASE_SERVICE_ROLE_KEY
 // usada em /api/invite.
 export async function POST(req: Request) {
   try {
-    const { to, title, message, taskId, recipientName } = await req.json();
+    const quem = await usuarioDaRequisicao(req);
+    if (!quem) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
+    const corpo = await req.json();
+    const taskId = ehUuid(corpo.taskId) ? corpo.taskId : undefined;
+    const to = corpo.to;
+    // só envia para e-mails de usuários cadastrados no Hub
+    const { data: dest } = await quem.admin.from("users").select("email").ilike("email", String(to || "")).maybeSingle();
+    if (!dest) return NextResponse.json({ error: "Destinatário inválido." }, { status: 400 });
+    const title = escaparHtml(corpo.title);
+    const message = escaparHtml(corpo.message);
+    const recipientName = escaparHtml(corpo.recipientName);
 
     const apiKey = process.env.RESEND_API_KEY;
     const fromEmail = process.env.RESEND_FROM_EMAIL;

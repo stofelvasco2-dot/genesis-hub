@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { usuarioDaRequisicao } from '@/lib/api-auth';
 
 export async function POST(req: Request) {
   try {
+    const quem = await usuarioDaRequisicao(req);
+    if (!quem?.perfil?.admin_master) {
+      return NextResponse.json({ error: 'Apenas o admin master pode convidar por aqui.' }, { status: 403 });
+    }
     const { email, name, role, department } = await req.json();
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

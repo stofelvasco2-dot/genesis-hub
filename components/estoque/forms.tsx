@@ -893,3 +893,91 @@ export function EditarAlocacaoModal({
     </Dialog>
   );
 }
+
+/* ---------------- Editar evento ---------------- */
+
+export function EditarEventoModal({
+  evento,
+  onClose,
+  onSave,
+}: {
+  evento: EstEvento | null;
+  onClose: () => void;
+  onSave: (id: string, dados: Record<string, unknown>) => Promise<string | null>;
+}) {
+  const [nome, setNome] = useState("");
+  const [localEv, setLocalEv] = useState("");
+  const [ini, setIni] = useState("");
+  const [fim, setFim] = useState("");
+  const [obs, setObs] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!evento) return;
+    setNome(evento.nome);
+    setLocalEv(evento.local_evento ?? "");
+    setIni(evento.data_inicio);
+    setFim(evento.data_fim);
+    setObs(evento.observacoes ?? "");
+  }, [evento]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!evento) return;
+    if (!nome.trim()) return toast.error("Informe o nome do evento.");
+    if (fim < ini) return toast.error("A data final não pode ser antes da inicial.");
+    setSaving(true);
+    const err = await onSave(evento.id, { nome, local_evento: localEv, data_inicio: ini, data_fim: fim, observacoes: obs });
+    setSaving(false);
+    if (err) return toast.error(err);
+    toast.success("Evento atualizado.");
+    onClose();
+  }
+
+  return (
+    <Dialog open={!!evento} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Editar evento</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>Nome</Label>
+              <Input value={nome} onChange={(e) => setNome(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Local</Label>
+              <Input value={localEv} onChange={(e) => setLocalEv(e.target.value)} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>Início</Label>
+              <Input type="date" value={ini} onChange={(e) => setIni(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Fim</Label>
+              <Input type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            As datas só mudam se nenhum item do evento foi retirado ainda. O sistema confere os conflitos de estoque.
+          </p>
+          <div className="space-y-1.5">
+            <Label>Observações</Label>
+            <Textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={2} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              Salvar
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

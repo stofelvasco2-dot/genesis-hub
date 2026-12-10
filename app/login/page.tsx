@@ -70,40 +70,21 @@ export default function LoginPage() {
       <div className="hidden lg:flex flex-col justify-between w-1/2 p-14 relative z-10">
         <div className="flex items-center gap-3">
           <img src={LOGO_URL} alt="Genesis Hub" className="h-9 object-contain" />
-          <span className="text-xs tracking-[0.3em] text-blue-300/70 uppercase">Marketing Ops</span>
+          <span className="text-xs tracking-[0.3em] text-blue-300/70 uppercase">Plataforma Genesis</span>
         </div>
 
         <div>
           <div className="flex items-center gap-2 mb-6 text-emerald-400 text-sm">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
-            </span>
-            Sistema operando normalmente
+            Marketing Hub e Comercial Hub
           </div>
           <h1 className="text-4xl xl:text-5xl font-bold leading-tight mb-4">
-            Toda solicitação de marketing,{" "}
-            <span className="text-blue-400">visível em tempo real.</span>
+            Marketing e comercial,{" "}
+            <span className="text-blue-400">em um só lugar.</span>
           </h1>
           <p className="text-blue-200/60 max-w-md">
-            O Genesis Hub organiza cada demanda em um kanban único — colaboradores
-            acompanham suas tarefas, gestores enxergam atrasos antes que aconteçam.
+            O Genesis Hub reúne as ferramentas da empresa: demandas de marketing em kanban e o controle de materiais e eventos do comercial.
           </p>
 
-          <div className="flex gap-10 mt-10">
-            <div>
-              <div className="text-3xl font-bold">128</div>
-              <div className="text-xs text-blue-300/50 uppercase tracking-wider">Demandas ativas</div>
-            </div>
-            <div>
-              <div className="text-3xl font-bold">94%</div>
-              <div className="text-xs text-blue-300/50 uppercase tracking-wider">No prazo</div>
-            </div>
-            <div>
-              <div className="text-3xl font-bold">6</div>
-              <div className="text-xs text-blue-300/50 uppercase tracking-wider">Times conectados</div>
-            </div>
-          </div>
         </div>
 
         <p className="text-xs text-blue-300/30">© {new Date().getFullYear()} Genesis Hub — todos os direitos reservados.</p>

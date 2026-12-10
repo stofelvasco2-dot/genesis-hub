@@ -350,62 +350,20 @@ export function useEstoque(userId?: string) {
     return null;
   }
 
-  async function logMov(
-    item_id: string,
-    tipo: TipoMov,
-    quantidade: number,
-    motivo?: string,
-    alocacao_id?: string
-  ) {
-    await supabase!.from("est_movimentacoes").insert([
-      { item_id, tipo, quantidade, motivo: motivo || null, alocacao_id: alocacao_id || null, user_id: userId || null },
-    ]);
-  }
-
   async function salvarItem(
     dados: Partial<EstItem> & { nome: string },
     id?: string
   ): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    if (id) {
-      const antigo = itens.find((x) => x.id === id);
-      const { error } = await supabase.from("est_itens").update(dados).eq("id", id);
-      if (error) return error.message;
-      if (antigo && dados.quantidade_total !== undefined && dados.quantidade_total !== antigo.quantidade_total) {
-        await logMov(id, "ajuste", dados.quantidade_total - antigo.quantidade_total, "Edição do cadastro");
-      }
-    } else {
-      const { data, error } = await supabase.from("est_itens").insert([dados]).select().single();
-      if (error) return error.message;
-      if (data && (dados.quantidade_total ?? 0) > 0) {
-        await logMov(data.id, "entrada", dados.quantidade_total!, "Cadastro inicial");
-      }
-    }
-    await refresh();
-    return null;
+    return rpc("est_salvar_item", { p_id: id ?? null, p_dados: dados });
   }
 
   /** Item com histórico é arquivado (some das listas, mantém o histórico). */
   const arquivarItem = (id: string, arquivar: boolean) => rpc("est_arquivar_item", { p_id: id, p_arquivar: arquivar });
   const excluirItemDefinitivo = (id: string) => rpc("est_excluir_item_definitivo", { p_id: id });
 
-  /** Entrada, perda, encontrado ou ajuste manual de quantidade. */
-  async function movimentarEstoque(
-    item: EstItem,
-    tipo: "entrada" | "perda" | "ajuste" | "encontrado",
-    quantidade: number,
-    motivo: string
-  ): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    const delta = tipo === "perda" ? -quantidade : quantidade;
-    const novo = item.quantidade_total + delta;
-    if (novo < 0) return "A quantidade total não pode ficar negativa.";
-    const { error } = await supabase.from("est_itens").update({ quantidade_total: novo }).eq("id", item.id);
-    if (error) return error.message;
-    await logMov(item.id, tipo, delta, motivo);
-    await refresh();
-    return null;
-  }
+  /** Entrada, perda, encontrado ou ajuste manual (validado e travado no banco). */
+  const movimentarEstoque = (item: EstItem, tipo: "entrada" | "perda" | "ajuste" | "encontrado", quantidade: number, motivo: string) =>
+    rpc("est_movimentar", { p_item: item.id, p_tipo: tipo, p_qtd: quantidade, p_motivo: motivo });
 
   // ---- reservas (tudo validado e travado no banco) ----
   const criarEvento = (
@@ -427,26 +385,7 @@ export function useEstoque(userId?: string) {
   const devolver = (a: EstAlocacao, devolvida: number, defeito: number, extraviada: number, obs: string) =>
     rpc("est_devolver", { p_id: a.id, p_devolvida: devolvida, p_defeito: defeito, p_extraviada: extraviada, p_obs: obs });
 
-  async function cancelarReserva(a: EstAlocacao): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    if (a.status !== "reservado") return "Só dá para cancelar reservas ainda não retiradas.";
-    const { error } = await supabase.from("est_alocacoes").update({ status: "cancelado" }).eq("id", a.id);
-    if (error) return error.message;
-    await supabase.from("est_movimentacoes").insert([
-      {
-        item_id: a.item_id,
-        alocacao_id: a.id,
-        tipo: "edicao",
-        quantidade: 0,
-        motivo: "Reserva cancelada",
-        user_id: userId || null,
-        solicitante_id: a.solicitante_id,
-        solicitante_nome: a.responsavel_nome,
-      },
-    ]);
-    await refresh();
-    return null;
-  }
+  const cancelarReserva = (a: EstAlocacao) => rpc("est_cancelar", { p_id: a.id });
 
   const excluirAlocacao = (id: string) => rpc("est_excluir_alocacao", { p_id: id });
   const excluirEvento = (id: string) => rpc("est_excluir_evento", { p_id: id });
@@ -459,23 +398,14 @@ export function useEstoque(userId?: string) {
 
   // ---- solicitantes ----
   async function salvarSolicitante(id: string, dados: { nome?: string; setor?: string | null; telefone?: string | null }) {
-    if (!supabase) return "Supabase não configurado.";
-    const upd: Record<string, unknown> = {};
-    if (dados.nome !== undefined) {
-      const n = dados.nome.trim().replace(/\s+/g, " ");
-      if (!n) return "Informe o nome.";
-      upd.nome = n;
-      upd.nome_norm = n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-    }
-    if (dados.setor !== undefined) upd.setor = dados.setor?.trim() || null;
-    if (dados.telefone !== undefined) upd.telefone = dados.telefone?.trim() || null;
-    const { error } = await supabase.from("est_solicitantes").update(upd).eq("id", id);
-    if (error) return error.code === "23505" ? "Já existe um solicitante com esse nome." : error.message;
-    if (upd.nome) {
-      await supabase.from("est_alocacoes").update({ responsavel_nome: upd.nome }).eq("solicitante_id", id);
-    }
-    await refresh();
-    return null;
+    const atual = solicitantes.find((x) => x.id === id);
+    if (!atual) return "Solicitante não encontrado.";
+    return rpc("est_renomear_solicitante", {
+      p_id: id,
+      p_nome: dados.nome ?? atual.nome,
+      p_setor: dados.setor !== undefined ? dados.setor : atual.setor,
+      p_tel: dados.telefone !== undefined ? dados.telefone : atual.telefone,
+    });
   }
 
   /** Lista final de categorias: as cadastradas + as já usadas por itens (+ padrão se a tabela não existe). */

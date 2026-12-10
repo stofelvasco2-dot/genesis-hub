@@ -435,11 +435,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const { data: sess } = await supabase.auth.getSession();
+    const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${sess.session?.access_token ?? ''}` };
     const recipient = users.find(u => u.id === userId);
     if (recipient?.email) {
       fetch('/api/notify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({ to: recipient.email, title, message, taskId, recipientName: recipient.name }),
       }).catch(() => {
         // Falha de e-mail nunca deve travar o fluxo do usuário no app.
@@ -451,7 +453,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // erro nenhum. Também nunca deve travar o fluxo do app.
     fetch('/api/push', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({ userId, title, message, taskId }),
     }).catch(() => {});
   };

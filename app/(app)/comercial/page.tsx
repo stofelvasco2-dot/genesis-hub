@@ -52,6 +52,7 @@ import {
   DecidirDefeitoModal,
   DefeitoModal,
   EditarAlocacaoModal,
+  EditarEventoModal,
   DevolucaoModal,
   EventoFormModal,
   ItemFormModal,
@@ -112,6 +113,7 @@ function EstoqueConteudo() {
   const [mes, setMes] = useState(new Date());
   const [itensVista, setItensVista] = useState<"catalogo" | "defeitos">("catalogo");
   const [mostrarArquivados, setMostrarArquivados] = useState(false);
+  const [editandoEv, setEditandoEv] = useState<EstEvento | null>(null);
   const [editando, setEditando] = useState<EstAlocacao | null>(null);
   const [defItem, setDefItem] = useState<EstItem | null>(null);
   const [decidir, setDecidir] = useState<EstDefeito | null>(null);
@@ -173,7 +175,7 @@ function EstoqueConteudo() {
             <Button size="sm" variant="outline" onClick={() => acao(est.retirar(a), "Retirada registrada.")}>
               Retirar
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => acao(est.cancelarReserva(a), "Reserva cancelada.")}>
+            <Button size="sm" variant="ghost" onClick={() => window.confirm("Cancelar esta reserva?") && acao(est.cancelarReserva(a), "Reserva cancelada.")}>
               Cancelar
             </Button>
           </>
@@ -193,6 +195,7 @@ function EstoqueConteudo() {
             size="icon"
             variant="ghost"
             title="Excluir"
+            aria-label="Excluir reserva"
             onClick={() => window.confirm("Excluir esta reserva e o histórico dela? Não dá para desfazer.") && acao(est.excluirAlocacao(a.id), "Reserva excluída.")}
           >
             <Trash2 className="w-4 h-4" />
@@ -433,13 +436,16 @@ function EstoqueConteudo() {
                         <Button size="sm" variant="outline" onClick={() => setEventoModal({ open: true, evento: ev })}>
                           <Plus className="w-4 h-4 mr-1" /> Item
                         </Button>
+                        <Button size="icon" variant="ghost" title="Editar evento" aria-label="Editar evento" onClick={() => setEditandoEv(ev)}>
+                          <Pencil className="w-4 h-4" />
+                        </Button>
                         {podeGerir && (
                           <Button
                             size="icon"
                             variant="ghost"
                             title="Excluir evento"
                             onClick={() =>
-                              window.confirm(`Excluir o evento "${ev.nome}" e todas as reservas dele?`) &&
+                              window.confirm(`Excluir o evento "${ev.nome}", todas as reservas e o histórico dele? Não dá para desfazer.`) &&
                               acao(est.excluirEvento(ev.id), "Evento excluído.")
                             }
                           >
@@ -875,6 +881,7 @@ function EstoqueConteudo() {
         saldo={devolver ? (est.saldos.get(devolver.id) ?? devolver.quantidade) : 0}
         onConfirm={(ok, def, ext, nota) => est.devolver(devolver!, ok, def, ext, nota)}
       />
+      <EditarEventoModal evento={editandoEv} onClose={() => setEditandoEv(null)} onSave={est.editarEvento} />
       <EditarAlocacaoModal alocacao={editando} solicitantes={est.solicitantes} onClose={() => setEditando(null)} onSave={est.editarAlocacao} />
       <DefeitoModal open={!!defItem} onOpenChange={(o) => !o && setDefItem(null)} item={defItem} onSave={est.registrarDefeito} />
       <DecidirDefeitoModal

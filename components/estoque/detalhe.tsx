@@ -187,7 +187,7 @@ export function DetalheAlocacao({
                     <li key={m.id} className="relative">
                       <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-muted-foreground" />
                       <div className="text-sm font-medium">
-                        {MOV_LABEL[m.tipo]}{m.tipo === "edicao" ? "" : ` · ${Math.abs(m.quantidade)} un.`}
+                        {MOV_LABEL[m.tipo]}{m.tipo === "edicao" ? "" : ` · ${m.quantidade > 0 && ["ajuste", "entrada", "encontrado"].includes(m.tipo) ? "+" : m.quantidade < 0 ? "−" : ""}${Math.abs(m.quantidade)} un.`}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {fmtHora(m.created_at)}
@@ -243,7 +243,7 @@ export function HistoricoItemModal({
               <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-primary" />
               <div className="text-sm font-medium">
                 {MOV_LABEL[m.tipo]}
-                {m.tipo === "edicao" ? "" : ` · ${Math.abs(m.quantidade)} un.`}
+                {m.tipo === "edicao" ? "" : ` · ${m.quantidade > 0 && ["ajuste", "entrada", "encontrado"].includes(m.tipo) ? "+" : m.quantidade < 0 ? "−" : ""}${Math.abs(m.quantidade)} un.`}
                 {m.solicitante_nome ? <span className="text-muted-foreground font-normal"> · {m.solicitante_nome}</span> : null}
               </div>
               <div className="text-xs text-muted-foreground">

@@ -22,7 +22,7 @@ export function NotificationBell() {
 
   const openNotification = (id: string, read: boolean, taskId?: string, link?: string) => {
     if (!read) markNotificationRead(id);
-    if (link) router.push(link);
+    if (link && link.startsWith("/") && !link.startsWith("//")) router.push(link);
     else if (taskId) router.push(`/kanban?task=${taskId}`);
   };
 

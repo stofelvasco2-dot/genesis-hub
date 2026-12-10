@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import webpush from "web-push";
 import { LOGO_URL } from "@/lib/branding";
+import { ehUuid, usuarioDaRequisicao } from "@/lib/api-auth";
 
 // Envia notificação push de verdade (aparece mesmo com o app fechado) pra
 // todos os navegadores/dispositivos que o usuário autorizou. Roda só aqui
@@ -10,7 +11,12 @@ import { LOGO_URL } from "@/lib/branding";
 // expostas ao navegador, igual ao /api/notify (e-mail) e /api/invite.
 export async function POST(req: Request) {
   try {
-    const { userId, title, message, taskId } = await req.json();
+    const quem = await usuarioDaRequisicao(req);
+    if (!quem) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
+    const corpo = await req.json();
+    const { userId, title, message } = corpo;
+    const taskId = ehUuid(corpo.taskId) ? corpo.taskId : undefined;
+    if (!ehUuid(userId)) return NextResponse.json({ error: "userId inválido." }, { status: 400 });
 
     const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
     const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
