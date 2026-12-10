@@ -19,13 +19,13 @@ export function Header({ toggleSidebar, isSidebarOpen, isMobile, ferramenta }: {
             <Menu className="w-5 h-5" />
           </Button>
         )}
-        <h1 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate">{comercial ? "Comercial Hub" : "Gestão de Demandas"}</h1>
+        <h1 className="text-lg sm:text-xl font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate">{comercial ? "Comercial Hub" : ferramenta === "relacionamento" ? "Relacionamento Hub" : "Gestão de Demandas"}</h1>
       </div>
       
       <div className="flex items-center gap-2 sm:gap-4 ml-4 shrink-0">
         <ThemeToggle />
         <NotificationBell />
-        {!comercial && <Button 
+        {!comercial && ferramenta !== "relacionamento" && <Button 
           onClick={() => setIsModalOpen(true)} 
           className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3 sm:px-4 py-2 rounded-md text-sm font-semibold transition-colors shadow-sm"
         >

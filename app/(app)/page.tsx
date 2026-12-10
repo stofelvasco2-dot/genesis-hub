@@ -3,11 +3,11 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, Megaphone, ShieldCheck, Store } from "lucide-react";
+import { ArrowRight, HeartHandshake, Megaphone, ShieldCheck, Store } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { FERRAMENTAS } from "@/lib/ferramentas";
 
-const ICONES = { marketing: Megaphone, comercial: Store } as const;
+const ICONES = { marketing: Megaphone, comercial: Store, relacionamento: HeartHandshake } as const;
 
 export default function PlataformaHome() {
   const { currentUser, temAcesso, acessosLoaded, isAdminMaster } = useStore();

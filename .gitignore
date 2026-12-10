@@ -5,3 +5,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# planilhas com dados de clientes
+/dados-importacao/*
+!/dados-importacao/LEIA-ME.txt

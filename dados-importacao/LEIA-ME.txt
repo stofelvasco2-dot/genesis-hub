@@ -1,0 +1,2 @@
+Coloque aqui as planilhas (.xlsx) para importacao.
+Esta pasta nao vai para o git.

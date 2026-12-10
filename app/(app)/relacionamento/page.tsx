@@ -1,0 +1,75 @@
+"use client";
+
+import { Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useStore } from "@/lib/store";
+import { useRelacionamento } from "@/lib/relacionamento";
+import { Dashboard } from "@/components/relacionamento/dashboard";
+import { FormReativacao } from "@/components/relacionamento/form";
+import { ListaReativacoes } from "@/components/relacionamento/lista";
+import { ConfiguracoesRelacionamento } from "@/components/relacionamento/configuracoes";
+
+function Conteudo() {
+  const { currentUser, isAdminMaster, nivelEm } = useStore();
+  const aba = useSearchParams().get("aba") ?? "geral";
+  const router = useRouter();
+  const rel = useRelacionamento(currentUser?.id);
+  const gestor = isAdminMaster || nivelEm("relacionamento") === "Gestor";
+
+  if (rel.loading) {
+    return (
+      <div className="flex flex-1 items-center justify-center py-24">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600" />
+      </div>
+    );
+  }
+
+  const titulos: Record<string, string> = {
+    geral: "Dashboard de reativações",
+    lista: "Reativações cadastradas",
+    nova: "Nova reativação",
+    config: "Configurações",
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-5 p-4 sm:p-6">
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight">{titulos[aba] ?? titulos.geral}</h2>
+        {aba === "geral" && <p className="text-sm text-muted-foreground">Tudo é calculado a partir do que a equipe cadastra. Escolha o período e acompanhe.</p>}
+      </div>
+
+      {rel.erro ? (
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-600 dark:text-red-400">{rel.erro}</div>
+      ) : aba === "nova" ? (
+        <div className="rounded-xl border bg-card p-5">
+          <FormReativacao opcoesDo={(g) => rel.opcoesDo(g)} onSalvar={rel.salvar} euAcompanho={currentUser?.name?.toUpperCase()} />
+        </div>
+      ) : aba === "lista" ? (
+        <ListaReativacoes reativacoes={rel.reativacoes} opcoesDo={(g) => rel.opcoesDo(g)} salvar={rel.salvar} excluir={rel.excluir} podeExcluir={gestor} />
+      ) : aba === "config" ? (
+        gestor ? (
+          <ConfiguracoesRelacionamento opcoes={rel.opcoes} acoes={rel} />
+        ) : (
+          <div className="rounded-xl border p-8 text-center text-muted-foreground">Só gestores configuram os menus.</div>
+        )
+      ) : (
+        <>
+          <Dashboard reativacoes={rel.reativacoes} />
+          {rel.reativacoes.length === 0 && (
+            <button onClick={() => router.push("/relacionamento?aba=nova")} className="text-sm font-medium text-blue-600">
+              Registrar a primeira reativação →
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function RelacionamentoPage() {
+  return (
+    <Suspense fallback={null}>
+      <Conteudo />
+    </Suspense>
+  );
+}

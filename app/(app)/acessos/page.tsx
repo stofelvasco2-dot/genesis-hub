@@ -62,6 +62,8 @@ export default function AcessosPage() {
   const [fComercial, setFComercial] = useState(false);
   const [nivelMkt, setNivelMkt] = useState("Colaborador");
   const [nivelCom, setNivelCom] = useState("Colaborador");
+  const [fRel, setFRel] = useState(false);
+  const [nivelRel, setNivelRel] = useState("Colaborador");
   const [link, setLink] = useState("");
   const [copiado, setCopiado] = useState<string | null>(null);
 
@@ -96,9 +98,9 @@ export default function AcessosPage() {
     await carregar();
   }
 
-  async function mudarNivelComercial(uid: string, nivel: string) {
+  async function mudarNivel(uid: string, f: Ferramenta, nivel: string) {
     if (!supabase) return;
-    const { error } = await supabase.from("acessos").update({ nivel }).eq("user_id", uid).eq("ferramenta", "comercial");
+    const { error } = await supabase.from("acessos").update({ nivel }).eq("user_id", uid).eq("ferramenta", f);
     if (error) return toast.error(error.message);
     await carregar();
   }
@@ -122,6 +124,7 @@ export default function AcessosPage() {
     const ferramentas: Ferramenta[] = [];
     if (fMarketing) ferramentas.push("marketing");
     if (fComercial) ferramentas.push("comercial");
+    if (fRel) ferramentas.push("relacionamento");
     if (ferramentas.length === 0) return toast.error("Escolha pelo menos uma ferramenta.");
     const { data, error } = await supabase
       .from("convites")
@@ -131,6 +134,7 @@ export default function AcessosPage() {
         ferramentas,
         nivel_marketing: nivelMkt,
         nivel_comercial: nivelCom,
+        nivel_relacionamento: nivelRel,
         created_by: currentUser?.id ?? null,
       }])
       .select("id")
@@ -159,7 +163,7 @@ export default function AcessosPage() {
     await carregar();
   }
 
-  const nomesFerr = (fs: string[]) => fs.map((f) => (f === "comercial" ? "Comercial" : "Marketing")).join(" + ");
+  const nomesFerr = (fs: string[]) => fs.map((f) => (f === "comercial" ? "Comercial" : f === "relacionamento" ? "Relacionamento" : "Marketing")).join(" + ");
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-8 px-6 py-8">
@@ -219,6 +223,17 @@ export default function AcessosPage() {
             )}
           </div>
         </div>
+        <div className="space-y-2 rounded-md border p-3">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={fRel} onChange={(e) => setFRel(e.target.checked)} /> Relacionamento Hub
+          </label>
+          {fRel && (
+            <select className={cn(selectCls, "w-full")} value={nivelRel} onChange={(e) => setNivelRel(e.target.value)}>
+              <option>Colaborador</option>
+              <option>Gestor</option>
+            </select>
+          )}
+        </div>
         <Button type="submit">
           <Link2 className="mr-1 h-4 w-4" /> Gerar link de convite
         </Button>
@@ -242,6 +257,7 @@ export default function AcessosPage() {
                 <TableHead>Pessoa</TableHead>
                 <TableHead className="text-center">Marketing Hub</TableHead>
                 <TableHead className="text-center">Comercial Hub</TableHead>
+                <TableHead className="text-center">Relacionamento Hub</TableHead>
                 <TableHead className="text-center">Admin master</TableHead>
               </TableRow>
             </TableHeader>
@@ -251,6 +267,7 @@ export default function AcessosPage() {
                 const eu = u.id === currentUser?.id;
                 const mkt = acessoDe(u.id, "marketing");
                 const com = acessoDe(u.id, "comercial");
+                const rel = acessoDe(u.id, "relacionamento");
                 return (
                   <TableRow key={u.id}>
                     <TableCell>
@@ -269,7 +286,18 @@ export default function AcessosPage() {
                       <div className="flex flex-col items-center gap-1">
                         <Chave ligado={master || !!com} disabled={master} onChange={() => alternar(u.id, "comercial")} />
                         {com && !master && (
-                          <select className={selectCls} value={com.nivel} onChange={(e) => mudarNivelComercial(u.id, e.target.value)}>
+                          <select className={selectCls} value={com.nivel} onChange={(e) => mudarNivel(u.id, "comercial", e.target.value)}>
+                            <option>Colaborador</option>
+                            <option>Gestor</option>
+                          </select>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col items-center gap-1">
+                        <Chave ligado={master || !!rel} disabled={master} onChange={() => alternar(u.id, "relacionamento")} />
+                        {rel && !master && (
+                          <select className={selectCls} value={rel.nivel} onChange={(e) => mudarNivel(u.id, "relacionamento", e.target.value)}>
                             <option>Colaborador</option>
                             <option>Gestor</option>
                           </select>

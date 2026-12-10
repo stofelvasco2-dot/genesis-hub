@@ -15,7 +15,7 @@ export type User = {
   admin_master?: boolean;
 };
 
-export type Ferramenta = "marketing" | "comercial";
+export type Ferramenta = "marketing" | "comercial" | "relacionamento";
 
 export type Acesso = {
   ferramenta: Ferramenta;

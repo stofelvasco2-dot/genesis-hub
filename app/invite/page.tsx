@@ -166,7 +166,7 @@ function InviteContent() {
               <>
                 Você terá acesso a:{" "}
                 <strong className="text-white">
-                  {inviteData.ferramentas.map((f) => (f === "comercial" ? "Comercial Hub" : "Marketing Hub")).join(" e ")}
+                  {inviteData.ferramentas.map((f) => (f === "comercial" ? "Comercial Hub" : f === "relacionamento" ? "Relacionamento Hub" : "Marketing Hub")).join(" e ")}
                 </strong>
                 .
               </>

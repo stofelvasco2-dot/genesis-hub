@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { LayoutDashboard, KanbanSquare, ListTodo, Settings, LogOut, Package, LayoutGrid, CalendarDays, History } from "lucide-react";
+import { LayoutDashboard, KanbanSquare, ListTodo, Settings, LogOut, Package, LayoutGrid, CalendarDays, History, ClipboardList, Table2 } from "lucide-react";
 import { ferramentaDoCaminho } from "@/lib/ferramentas";
 import { useStore } from "@/lib/store";
 import { LOGO_URL } from "@/lib/branding";
@@ -19,6 +19,11 @@ const NAV_POR_FERRAMENTA = {
     { name: "Agenda", href: "/comercial?aba=agenda", icon: CalendarDays, aba: "agenda" },
     { name: "Itens", href: "/comercial?aba=itens", icon: Package, aba: "itens" },
     { name: "Histórico", href: "/comercial?aba=historico", icon: History, aba: "historico" },
+  ] as { name: string; href: string; icon: typeof Package; aba?: string }[],
+  relacionamento: [
+    { name: "Dashboard", href: "/relacionamento", icon: LayoutDashboard, aba: "geral" },
+    { name: "Reativações", href: "/relacionamento?aba=lista", icon: Table2, aba: "lista" },
+    { name: "Nova reativação", href: "/relacionamento?aba=nova", icon: ClipboardList, aba: "nova" },
   ] as { name: string; href: string; icon: typeof Package; aba?: string }[],
 };
 
@@ -37,6 +42,10 @@ export function Sidebar({ isOpen, setIsOpen, isMobile }: { isOpen: boolean; setI
   const navItems: { name: string; href: string; icon: typeof Package; aba?: string }[] = [...NAV_POR_FERRAMENTA[ferramenta]];
   if (ferramenta === "comercial" && (isAdminMaster || nivelEm("comercial") === "Gestor")) {
     navItems.push({ name: "Configurações", href: "/comercial?aba=config", icon: Settings, aba: "config" });
+  }
+
+  if (ferramenta === "relacionamento" && (isAdminMaster || nivelEm("relacionamento") === "Gestor")) {
+    navItems.push({ name: "Configurações", href: "/relacionamento?aba=config", icon: Settings, aba: "config" });
   }
 
   return (

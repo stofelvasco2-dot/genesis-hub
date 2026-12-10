@@ -22,6 +22,13 @@ export const FERRAMENTAS: {
     href: "/comercial",
     prefixos: ["/comercial"],
   },
+  {
+    id: "relacionamento",
+    nome: "Relacionamento Hub",
+    descricao: "Reativações, acompanhamento de associados e dashboard do time de relacionamento.",
+    href: "/relacionamento",
+    prefixos: ["/relacionamento"],
+  },
 ];
 
 /** Descobre a qual ferramenta uma rota pertence (null = tela da plataforma). */
