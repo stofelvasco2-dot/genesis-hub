@@ -155,7 +155,7 @@ export function ItemFormModal({
 
 /* ---------------- Evento (com várias linhas) ---------------- */
 
-type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel: string; setor: string; devolver_ate: string };
+type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel: string; setor: string; telefone: string; devolver_ate: string };
 
 export function EventoFormModal({
   open,
@@ -186,7 +186,7 @@ export function EventoFormModal({
   ) => Promise<string | null>;
   onAdicionar: (ev: EstEvento, linhas: LinhaEvento[]) => Promise<string | null>;
 }) {
-  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel: "", setor: "", devolver_ate: "" });
+  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel: "", setor: "", telefone: "", devolver_ate: "" });
 
   const [nome, setNome] = useState("");
   const [localEv, setLocalEv] = useState("");
@@ -236,6 +236,7 @@ export function EventoFormModal({
         quantidade: q,
         solicitante_nome: nomeResp,
         setor: l.setor.trim() || null,
+        telefone: l.telefone.trim() || null,
       });
     }
     setSaving(true);
@@ -299,7 +300,7 @@ export function EventoFormModal({
                       list="est-solicitantes"
                       value={l.responsavel}
                       onChange={(e) => setLinha(l.key, { responsavel: e.target.value })}
-                      placeholder="Solicitante (busque ou digite)"
+                      placeholder="Solicitante (busque ou digite o nome)"
                     />
                     <select className={selectCls} value={l.item_id} onChange={(e) => setLinha(l.key, { item_id: e.target.value })}>
                       <option value="">Item...</option>
@@ -340,13 +341,19 @@ export function EventoFormModal({
                         t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
                       const existe = solicitantes.some((s) => norm(s.nome) === norm(l.responsavel));
                       return existe ? null : (
-                        <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400">
-                          Novo solicitante: &quot;{l.responsavel.trim()}&quot; será cadastrado.
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-blue-600 dark:text-blue-400">
+                          Novo solicitante &quot;{l.responsavel.trim()}&quot; será cadastrado:
                           <Input
-                            className="h-7 max-w-48 text-xs"
-                            placeholder="Setor (opcional)"
+                            className="h-7 max-w-44 text-xs"
+                            placeholder="Setor"
                             value={l.setor}
                             onChange={(e) => setLinha(l.key, { setor: e.target.value })}
+                          />
+                          <Input
+                            className="h-7 max-w-44 text-xs"
+                            placeholder="Telefone / WhatsApp"
+                            value={l.telefone}
+                            onChange={(e) => setLinha(l.key, { telefone: e.target.value })}
                           />
                         </div>
                       );
