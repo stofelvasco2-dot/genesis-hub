@@ -85,9 +85,9 @@ export function FormReativacao({
   opcoesDo: (g: GrupoOpcao) => string[];
   onSalvar: (d: DadosReativacao, id?: string) => Promise<string | null>;
   onCancelar?: () => void;
-  /** Nome da colaboradora logada (sugestão de acompanhamento). */
+  /** Nome do colaborador logado (sugestão de acompanhamento). */
   euAcompanho?: string;
-  /** Colaboradora comum não troca o nome do acompanhamento. */
+  /** Colaborador comum não troca o nome do acompanhamento. */
   travarAcompanhamento?: boolean;
 }) {
   const [f, setF] = useState<Record<string, string>>(() => {
@@ -207,7 +207,7 @@ export function FormReativacao({
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Quem atendeu</h3>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Campo label={travarAcompanhamento ? "Acompanhamento (você)" : "Acompanhamento (colaboradora)"}>
+          <Campo label={travarAcompanhamento ? "Acompanhamento (você)" : "Acompanhamento (colaborador)"}>
             {travarAcompanhamento ? (
               <input className={cls + " cursor-not-allowed bg-muted/50"} value={f.acompanhamento} readOnly />
             ) : (

@@ -37,7 +37,7 @@ export function ListaReativacoes({
   const [editando, setEditando] = useState<RelReativacao | null>(null);
 
   const meses = useMemo(() => Array.from(new Set(reativacoes.map((r) => r.mes_ref.slice(0, 7)))).sort().reverse(), [reativacoes]);
-  // só as colaboradoras cadastradas no menu "Colaboradoras" (consultores não entram aqui)
+  // só as colaboradoras cadastradas no menu "Colaboradores" (consultores não entram aqui)
   const colabs = useMemo(() => [...opcoesDo("acompanhamento")].sort(), [opcoesDo]);
 
   const filtradas = useMemo(() => {
@@ -61,9 +61,9 @@ export function ListaReativacoes({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        {meuNome && (
+        {meuNome && !travarAcompanhamento && (
           <div className="inline-flex overflow-hidden rounded-md border text-sm">
-            {[{ v: false, n: "Todas" }, { v: true, n: "Minhas" }].map((o) => (
+            {[{ v: false, n: "Todos" }, { v: true, n: "Meus" }].map((o) => (
               <button
                 key={o.n}
                 type="button"
@@ -88,7 +88,7 @@ export function ListaReativacoes({
           ))}
         </select>
         <select className={sel} value={colab} disabled={soMeus} onChange={(e) => { setColab(e.target.value); setLimite(100); }}>
-          <option value="">Todas as colaboradoras</option>
+          <option value="">Todos os colaboradores</option>
           {colabs.map((c) => (
             <option key={c}>{c}</option>
           ))}

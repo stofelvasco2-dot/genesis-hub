@@ -121,10 +121,14 @@ function Rosca({ dados }: { dados: { nome: string; qtd: number }[] }) {
   );
 }
 
-export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
+/**
+ * colaboradores: nomes do menu "Colaboradores" (quem não está nele aparece como "OUTROS (CONSULTORES)").
+ * somenteMeu: colaborador comum vê só os próprios números (o banco já filtra; aqui esconde o que compara pessoas).
+ */
+export function Dashboard({ reativacoes, colaboradores, somenteMeu }: { reativacoes: RelReativacao[]; colaboradores?: string[]; somenteMeu?: boolean }) {
   const lista = useMemo(presets, []);
-  const [de, setDe] = useState(() => lista.find((p) => p.id === "ano")!.de);
-  const [ate, setAte] = useState(() => lista.find((p) => p.id === "ano")!.ate);
+  const [de, setDe] = useState(() => lista.find((p) => p.id === "mes")!.de);
+  const [ate, setAte] = useState(() => lista.find((p) => p.id === "mes")!.ate);
   const [campo, setCampo] = useState<CampoPessoa>("novo_consultor");
   const [busca, setBusca] = useState("");
 
@@ -139,7 +143,14 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
   }, [reativacoes, de, ate]);
 
   const r = useMemo(() => resumoDe(base), [base]);
-  const ranking = useMemo(() => agrupar(base, campo), [base, campo]);
+  const baseP = useMemo(
+    () =>
+      campo === "acompanhamento" && colaboradores?.length
+        ? base.map((x) => (x.acompanhamento && !colaboradores.includes(x.acompanhamento) ? { ...x, acompanhamento: "OUTROS (CONSULTORES)" } : x))
+        : base,
+    [base, campo, colaboradores]
+  );
+  const ranking = useMemo(() => agrupar(baseP, campo), [baseP, campo]);
 
   // evolução: por dia se o período for curto, senão por mês
   const evolucao = useMemo(() => {
@@ -159,9 +170,9 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
 
   // matriz "Resumo": pessoa x mês
   const matriz = useMemo(() => {
-    const meses = Array.from(new Set(base.map((x) => x.data_ref.slice(0, 7)))).sort();
+    const meses = Array.from(new Set(baseP.map((x) => x.data_ref.slice(0, 7)))).sort();
     const linhas = new Map<string, { nome: string; porMes: Record<string, { qtd: number; valor: number }>; qtd: number; valor: number }>();
-    for (const x of base) {
+    for (const x of baseP) {
       const nome = (x[campo] as string) || "Sem informação";
       const l = linhas.get(nome) ?? { nome, porMes: {}, qtd: 0, valor: 0 };
       const mk = x.data_ref.slice(0, 7);
@@ -173,7 +184,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
       linhas.set(nome, l);
     }
     return { meses, linhas: Array.from(linhas.values()).sort((a, b) => b.qtd - a.qtd) };
-  }, [base, campo]);
+  }, [baseP, campo]);
 
   const topo = ranking.slice(0, 10).map((x) => ({ ...x, nome: x.nome.length > 18 ? x.nome.slice(0, 17) + "…" : x.nome }));
   const mostrarMeses = matriz.meses.length <= 12;
@@ -214,6 +225,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
               <input type="date" value={ate.startsWith("2100") ? "" : ate} onChange={(e) => e.target.value && setAte(e.target.value)} className="mt-0.5 block h-9 rounded-md border bg-background px-2 text-sm" />
             </label>
           </div>
+          {!somenteMeu && (
           <div className="ml-auto flex flex-wrap items-end gap-2">
             <label className="text-xs text-muted-foreground">
               Contar por
@@ -230,6 +242,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
               <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome…" className="mt-0.5 block h-9 w-40 rounded-md border bg-background px-2 text-sm" />
             </label>
           </div>
+          )}
         </div>
       </div>
 
@@ -247,7 +260,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
       ) : (
         <>
           <div className="grid gap-4 xl:grid-cols-3">
-            <Painel titulo="Evolução" sub="Quantidade (barras) e valor promocional (linha)" className="xl:col-span-2">
+            <Painel titulo="Evolução" sub="Quantidade (barras) e valor promocional (linha)" className={somenteMeu ? "xl:col-span-3" : "xl:col-span-2"}>
               <div className="h-72">
                 <ResponsiveContainer>
                   <ComposedChart data={evolucao} margin={{ left: -10, right: 8 }}>
@@ -262,6 +275,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
                 </ResponsiveContainer>
               </div>
             </Painel>
+            {!somenteMeu && (
             <Painel titulo={`Ranking — ${CAMPO_PESSOA_LABEL[campo]}`} sub="Top 10 por quantidade">
               <div className="h-72">
                 <ResponsiveContainer>
@@ -274,6 +288,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
                 </ResponsiveContainer>
               </div>
             </Painel>
+            )}
           </div>
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -286,8 +301,8 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
             <Painel titulo="Dificuldade">
               <Rosca dados={agrupar(base, "dificuldade")} />
             </Painel>
-            <Painel titulo="Situação no sistema">
-              <Rosca dados={agrupar(base, "situacao_sistema")} />
+            <Painel titulo="Manutenção" sub="Situação da manutenção do veículo">
+              <Rosca dados={agrupar(base, "manutencao")} />
             </Painel>
           </div>
 

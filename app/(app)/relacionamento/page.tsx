@@ -7,6 +7,7 @@ import { padronizar, useRelacionamento } from "@/lib/relacionamento";
 import { Dashboard } from "@/components/relacionamento/dashboard";
 import { FormReativacao } from "@/components/relacionamento/form";
 import { ListaReativacoes } from "@/components/relacionamento/lista";
+import { EquipeRelacionamento } from "@/components/relacionamento/equipe";
 import { ConfiguracoesRelacionamento } from "@/components/relacionamento/configuracoes";
 
 function Conteudo() {
@@ -14,7 +15,8 @@ function Conteudo() {
   const aba = useSearchParams().get("aba") ?? "geral";
   const router = useRouter();
   const rel = useRelacionamento(currentUser?.id);
-  const gestor = isAdminMaster || nivelEm("relacionamento") === "Gestor";
+  const nivel = nivelEm("relacionamento");
+  const gestor = isAdminMaster || nivel === "Admin" || nivel === "Gestor";
 
   if (rel.loading) {
     return (
@@ -29,13 +31,14 @@ function Conteudo() {
     lista: "Reativações cadastradas",
     nova: "Nova reativação",
     config: "Configurações",
+    equipe: "Equipe e convites",
   };
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 p-4 sm:p-6">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">{titulos[aba] ?? titulos.geral}</h2>
-        {aba === "geral" && <p className="text-sm text-muted-foreground">Tudo é calculado a partir do que a equipe cadastra. Escolha o período e acompanhe.</p>}
+        <h2 className="text-2xl font-bold tracking-tight">{aba === "geral" && !gestor ? "Meu desempenho" : titulos[aba] ?? titulos.geral}</h2>
+        {aba === "geral" && <p className="text-sm text-muted-foreground">{gestor ? "Tudo é calculado a partir do que a equipe cadastra. Escolha o período e acompanhe." : "Aqui aparecem somente as suas reativações."}</p>}
       </div>
 
       {rel.erro ? (
@@ -46,15 +49,21 @@ function Conteudo() {
         </div>
       ) : aba === "lista" ? (
         <ListaReativacoes reativacoes={rel.reativacoes} opcoesDo={(g) => rel.opcoesDo(g)} salvar={rel.salvar} excluir={rel.excluir} podeExcluir={gestor} travarAcompanhamento={!gestor} meuNome={currentUser?.name ? padronizar(currentUser.name) : undefined} />
+      ) : aba === "equipe" ? (
+        gestor ? (
+          <EquipeRelacionamento />
+        ) : (
+          <div className="rounded-xl border p-8 text-center text-muted-foreground">Só administradores gerenciam a equipe.</div>
+        )
       ) : aba === "config" ? (
         gestor ? (
           <ConfiguracoesRelacionamento opcoes={rel.opcoes} acoes={rel} />
         ) : (
-          <div className="rounded-xl border p-8 text-center text-muted-foreground">Só gestores configuram os menus.</div>
+          <div className="rounded-xl border p-8 text-center text-muted-foreground">Só administradores configuram os menus.</div>
         )
       ) : (
         <>
-          <Dashboard reativacoes={rel.reativacoes} />
+          <Dashboard reativacoes={rel.reativacoes} colaboradores={rel.opcoesDo("acompanhamento")} somenteMeu={!gestor} />
           {rel.reativacoes.length === 0 && (
             <button onClick={() => router.push("/relacionamento?aba=nova")} className="text-sm font-medium text-blue-600">
               Registrar a primeira reativação →

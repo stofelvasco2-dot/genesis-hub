@@ -45,8 +45,8 @@ export type GrupoOpcao =
   | "acompanhamento";
 
 export const GRUPOS: { id: GrupoOpcao; titulo: string; ajuda: string }[] = [
-  { id: "acompanhamento", titulo: "Colaboradoras (acompanhamento)", ajuda: "Quem acompanha a reativação." },
-  { id: "consultor", titulo: "Consultores", ajuda: "Usado em Consultor e Novo consultor." },
+  { id: "acompanhamento", titulo: "Colaboradores", ajuda: "Equipe interna que registra e acompanha as reativações (não coloque consultores aqui)." },
+  { id: "consultor", titulo: "Consultores", ajuda: "Consultores de vendas. Usado em Consultor e Novo consultor." },
   { id: "script", titulo: "Scripts usados", ajuda: "Como o contato foi feito." },
   { id: "categoria", titulo: "Categorias", ajuda: "Tipo de veículo." },
   { id: "vistoria", titulo: "Vistoria", ajuda: "Situação da vistoria." },
@@ -146,7 +146,6 @@ export function useRelacionamento(userId?: string) {
     const checa = (g: GrupoOpcao, v?: string | null) => {
       if (v && !opcoes.some((o) => o.grupo === g && o.valor === v)) novos.push({ grupo: g, valor: v });
     };
-    checa("acompanhamento", dados.acompanhamento);
     checa("consultor", dados.consultor);
     checa("consultor", dados.novo_consultor);
     checa("script", dados.script_usado);
@@ -244,7 +243,7 @@ export type CampoPessoa = "novo_consultor" | "acompanhamento" | "consultor";
 
 export const CAMPO_PESSOA_LABEL: Record<CampoPessoa, string> = {
   novo_consultor: "Novo consultor",
-  acompanhamento: "Colaboradora (acompanhamento)",
+  acompanhamento: "Colaborador (acompanhamento)",
   consultor: "Consultor anterior",
 };
 

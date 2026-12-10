@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { LayoutDashboard, KanbanSquare, ListTodo, Settings, LogOut, Package, LayoutGrid, CalendarDays, History, ClipboardList, Table2 } from "lucide-react";
+import { LayoutDashboard, KanbanSquare, ListTodo, Settings, LogOut, Package, LayoutGrid, CalendarDays, History, ClipboardList, Table2, Users } from "lucide-react";
 import { ferramentaDoCaminho } from "@/lib/ferramentas";
 import { useStore } from "@/lib/store";
 import { LOGO_URL } from "@/lib/branding";
@@ -44,7 +44,8 @@ export function Sidebar({ isOpen, setIsOpen, isMobile }: { isOpen: boolean; setI
     navItems.push({ name: "Configurações", href: "/comercial?aba=config", icon: Settings, aba: "config" });
   }
 
-  if (ferramenta === "relacionamento" && (isAdminMaster || nivelEm("relacionamento") === "Gestor")) {
+  if (ferramenta === "relacionamento" && (isAdminMaster || nivelEm("relacionamento") === "Admin" || nivelEm("relacionamento") === "Gestor")) {
+    navItems.push({ name: "Equipe e convites", href: "/relacionamento?aba=equipe", icon: Users, aba: "equipe" });
     navItems.push({ name: "Configurações", href: "/relacionamento?aba=config", icon: Settings, aba: "config" });
   }
 

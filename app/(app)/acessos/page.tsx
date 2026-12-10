@@ -230,7 +230,7 @@ export default function AcessosPage() {
           {fRel && (
             <select className={cn(selectCls, "w-full")} value={nivelRel} onChange={(e) => setNivelRel(e.target.value)}>
               <option>Colaborador</option>
-              <option>Gestor</option>
+              <option>Admin</option>
             </select>
           )}
         </div>
@@ -299,7 +299,7 @@ export default function AcessosPage() {
                         {rel && !master && (
                           <select className={selectCls} value={rel.nivel} onChange={(e) => mudarNivel(u.id, "relacionamento", e.target.value)}>
                             <option>Colaborador</option>
-                            <option>Gestor</option>
+                            <option>Admin</option>
                           </select>
                         )}
                       </div>

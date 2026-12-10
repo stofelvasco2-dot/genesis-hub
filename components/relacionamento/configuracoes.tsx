@@ -87,7 +87,7 @@ export function ConfiguracoesRelacionamento({ opcoes, acoes }: { opcoes: RelOpca
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Estes são os menus de opções do cadastro. Nomes novos digitados em Consultor, Colaboradora ou Script entram aqui sozinhos. Opções já usadas não podem ser excluídas, apenas ocultadas.
+        Estes são os menus de opções do cadastro. Nomes novos digitados em Consultor ou Script entram aqui sozinhos. Opções já usadas não podem ser excluídas, apenas ocultadas.
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
         {GRUPOS.map((g) => (
