@@ -18,7 +18,11 @@ function Grupo({ id, titulo, ajuda, opcoes, acoes }: { id: GrupoOpcao; titulo: s
   const [editId, setEditId] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
   const [aberto, setAberto] = useState(false);
-  const lista = opcoes.filter((o) => o.grupo === id);
+  const todas = opcoes.filter((o) => o.grupo === id);
+  const ocultas = todas.filter((o) => !o.ativo);
+  const [verOcultas, setVerOcultas] = useState(false);
+  // ativas primeiro; as ocultas ficam recolhidas numa seção à parte
+  const lista = verOcultas ? [...todas.filter((o) => o.ativo), ...ocultas] : todas.filter((o) => o.ativo);
   const mostrar = aberto ? lista : lista.slice(0, 8);
   const rodar = async (p: Promise<string | null>, ok?: string) => {
     const e = await p;
@@ -30,7 +34,7 @@ function Grupo({ id, titulo, ajuda, opcoes, acoes }: { id: GrupoOpcao; titulo: s
   return (
     <div className="rounded-xl border bg-card p-4">
       <div className="font-semibold">{titulo}</div>
-      <div className="mb-3 text-xs text-muted-foreground">{ajuda} · {lista.length} opção(ões)</div>
+      <div className="mb-3 text-xs text-muted-foreground">{ajuda} · {todas.length - ocultas.length} ativa(s)</div>
       <form
         className="mb-3 flex gap-2"
         onSubmit={async (e) => {
@@ -74,6 +78,11 @@ function Grupo({ id, titulo, ajuda, opcoes, acoes }: { id: GrupoOpcao; titulo: s
         ))}
         {lista.length === 0 && <li className="p-3 text-center text-sm text-muted-foreground">Nenhuma opção.</li>}
       </ul>
+      {ocultas.length > 0 && (
+        <button className="mt-2 block text-xs font-medium text-muted-foreground hover:text-foreground" onClick={() => setVerOcultas((v) => !v)}>
+          {verOcultas ? "Esconder as ocultas" : `Mostrar ${ocultas.length} oculta(s) (riscadas = fora do menu)`}
+        </button>
+      )}
       {lista.length > 8 && (
         <button className="mt-2 text-xs font-medium text-blue-600" onClick={() => setAberto((a) => !a)}>
           {aberto ? "Mostrar menos" : `Ver todas (${lista.length})`}
