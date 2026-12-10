@@ -248,14 +248,18 @@ export const CAMPO_PESSOA_LABEL: Record<CampoPessoa, string> = {
   consultor: "Consultor anterior",
 };
 
-export type Agrupado = { nome: string; qtd: number; valor: number };
+/** Quantas reativações a linha representa (coluna REATIVOU; vazio conta como 1). */
+export const qtdReat = (r: RelReativacao) => Math.max(r.reativou ?? 1, 0);
+
+export type Agrupado = { nome: string; qtd: number; linhas: number; valor: number };
 
 export function agrupar(lista: RelReativacao[], campo: keyof RelReativacao, vazio = "Sem informação"): Agrupado[] {
   const m = new Map<string, Agrupado>();
   for (const r of lista) {
     const k = (r[campo] as string | null) || vazio;
-    const a = m.get(k) ?? { nome: k, qtd: 0, valor: 0 };
-    a.qtd += 1;
+    const a = m.get(k) ?? { nome: k, qtd: 0, linhas: 0, valor: 0 };
+    a.qtd += qtdReat(r);
+    a.linhas += 1;
     a.valor += r.promocional ?? 0;
     m.set(k, a);
   }
@@ -263,7 +267,8 @@ export function agrupar(lista: RelReativacao[], campo: keyof RelReativacao, vazi
 }
 
 export function resumoDe(lista: RelReativacao[]) {
-  const qtd = lista.length;
+  const linhas = lista.length;
+  const qtd = lista.reduce((t, r) => t + qtdReat(r), 0);
   const valor = lista.reduce((t, r) => t + (r.promocional ?? 0), 0);
   const comMens = lista.filter((r) => r.mensalidade != null && r.promocional != null);
   const desconto = comMens.length ? comMens.reduce((t, r) => t + ((r.mensalidade ?? 0) - (r.promocional ?? 0)), 0) / comMens.length : 0;
@@ -271,11 +276,12 @@ export function resumoDe(lista: RelReativacao[]) {
   const facil = lista.filter((r) => r.dificuldade === "FÁCIL").length;
   return {
     qtd,
+    linhas,
     valor,
-    ticket: qtd ? valor / qtd : 0,
+    ticket: linhas ? valor / linhas : 0,
     desconto,
-    pctPago: qtd ? (pagos / qtd) * 100 : 0,
-    pctFacil: qtd ? (facil / qtd) * 100 : 0,
+    pctPago: linhas ? (pagos / linhas) * 100 : 0,
+    pctFacil: linhas ? (facil / linhas) * 100 : 0,
     multiplas: lista.filter((r) => (r.reativou ?? 0) > 1).length,
   };
 }

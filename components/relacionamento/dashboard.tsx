@@ -27,6 +27,7 @@ import {
   brlCurto,
   hojeISO,
   periodoAnterior,
+  qtdReat,
   resumoDe,
 } from "@/lib/relacionamento";
 
@@ -149,7 +150,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
       const chave = porDia ? x.data_ref : x.data_ref.slice(0, 7);
       const rotulo = porDia ? x.data_ref.slice(8, 10) + "/" + x.data_ref.slice(5, 7) : `${NOMES_MES[+x.data_ref.slice(5, 7) - 1]}/${x.data_ref.slice(2, 4)}`;
       const a = m.get(chave) ?? { chave, rotulo, qtd: 0, valor: 0 };
-      a.qtd += 1;
+      a.qtd += qtdReat(x);
       a.valor += x.promocional ?? 0;
       m.set(chave, a);
     }
@@ -165,9 +166,9 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
       const l = linhas.get(nome) ?? { nome, porMes: {}, qtd: 0, valor: 0 };
       const mk = x.data_ref.slice(0, 7);
       const c = (l.porMes[mk] ??= { qtd: 0, valor: 0 });
-      c.qtd += 1;
+      c.qtd += qtdReat(x);
       c.valor += x.promocional ?? 0;
-      l.qtd += 1;
+      l.qtd += qtdReat(x);
       l.valor += x.promocional ?? 0;
       linhas.set(nome, l);
     }
@@ -234,9 +235,9 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
 
       {/* KPIs */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <Kpi titulo="Reativações" valor={String(r.qtd)} icon={Users} cor="bg-blue-600/10 text-blue-600" rodape={busca ? <span className="text-xs text-muted-foreground">filtrado por pessoa</span> : <Delta atual={r.qtd} antes={ant.qtd} />} />
+        <Kpi titulo="Reativações (soma da coluna Reativou)" valor={String(r.qtd)} icon={Users} cor="bg-blue-600/10 text-blue-600" rodape={<span className="flex flex-col gap-0.5"><span className="text-xs text-muted-foreground">{r.linhas} linhas / associados no período</span>{!busca && <Delta atual={r.qtd} antes={ant.qtd} />}</span>} />
         <Kpi titulo="Valor promocional" valor={brl(r.valor)} icon={Wallet} cor="bg-emerald-600/10 text-emerald-600" rodape={busca ? <span className="text-xs text-muted-foreground">soma das mensalidades</span> : <Delta atual={r.valor} antes={ant.valor} />} />
-        <Kpi titulo="Ticket médio" valor={brl(r.ticket)} icon={BadgePercent} cor="bg-violet-600/10 text-violet-600" rodape={<span className="text-xs text-muted-foreground">por reativação</span>} />
+        <Kpi titulo="Ticket médio" valor={brl(r.ticket)} icon={BadgePercent} cor="bg-violet-600/10 text-violet-600" rodape={<span className="text-xs text-muted-foreground">por linha (associado)</span>} />
         <Kpi titulo="Desconto médio" valor={brl(Math.max(r.desconto, 0))} icon={Repeat} cor="bg-amber-500/10 text-amber-600" rodape={<span className="text-xs text-muted-foreground">mensalidade − promocional</span>} />
         <Kpi titulo="Pagamento confirmado" valor={`${r.pctPago.toFixed(0)}%`} icon={CheckCircle2} cor="bg-teal-600/10 text-teal-600" rodape={<span className="text-xs text-muted-foreground">com data de pagamento</span>} />
       </div>
@@ -290,7 +291,7 @@ export function Dashboard({ reativacoes }: { reativacoes: RelReativacao[] }) {
             </Painel>
           </div>
 
-          <Painel titulo={`Resumo por ${CAMPO_PESSOA_LABEL[campo].toLowerCase()}`} sub="Quantidade de reativações e valor promocional, mês a mês (o antigo RESUMO da planilha)">
+          <Painel titulo={`Resumo por ${CAMPO_PESSOA_LABEL[campo].toLowerCase()}`} sub="Soma de reativações (coluna Reativou) e valor promocional, mês a mês (o antigo RESUMO da planilha)">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>

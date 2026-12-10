@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useStore } from "@/lib/store";
-import { useRelacionamento } from "@/lib/relacionamento";
+import { padronizar, useRelacionamento } from "@/lib/relacionamento";
 import { Dashboard } from "@/components/relacionamento/dashboard";
 import { FormReativacao } from "@/components/relacionamento/form";
 import { ListaReativacoes } from "@/components/relacionamento/lista";
@@ -42,10 +42,10 @@ function Conteudo() {
         <div className="rounded-md border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-600 dark:text-red-400">{rel.erro}</div>
       ) : aba === "nova" ? (
         <div className="rounded-xl border bg-card p-5">
-          <FormReativacao opcoesDo={(g) => rel.opcoesDo(g)} onSalvar={rel.salvar} euAcompanho={currentUser?.name?.toUpperCase()} />
+          <FormReativacao opcoesDo={(g) => rel.opcoesDo(g)} onSalvar={rel.salvar} euAcompanho={currentUser?.name ? padronizar(currentUser.name) : undefined} travarAcompanhamento={!gestor} />
         </div>
       ) : aba === "lista" ? (
-        <ListaReativacoes reativacoes={rel.reativacoes} opcoesDo={(g) => rel.opcoesDo(g)} salvar={rel.salvar} excluir={rel.excluir} podeExcluir={gestor} />
+        <ListaReativacoes reativacoes={rel.reativacoes} opcoesDo={(g) => rel.opcoesDo(g)} salvar={rel.salvar} excluir={rel.excluir} podeExcluir={gestor} travarAcompanhamento={!gestor} />
       ) : aba === "config" ? (
         gestor ? (
           <ConfiguracoesRelacionamento opcoes={rel.opcoes} acoes={rel} />

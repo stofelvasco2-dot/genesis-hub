@@ -17,12 +17,14 @@ export function ListaReativacoes({
   salvar,
   excluir,
   podeExcluir,
+  travarAcompanhamento,
 }: {
   reativacoes: RelReativacao[];
   opcoesDo: (g: GrupoOpcao) => string[];
   salvar: (d: DadosReativacao, id?: string) => Promise<string | null>;
   excluir: (id: string) => Promise<string | null>;
   podeExcluir: boolean;
+  travarAcompanhamento?: boolean;
 }) {
   const [busca, setBusca] = useState("");
   const [mes, setMes] = useState("");
@@ -78,7 +80,7 @@ export function ListaReativacoes({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-              {["Reativação", "Associado", "Placa", "Venc.", "Promocional", "Pgto", "Acompanhamento", "Novo consultor", "Script", "Dificuldade", ""].map((h) => (
+              {["Reativação", "Associado", "Placa", "Venc.", "Reativou", "Promocional", "Pgto", "Acompanhamento", "Novo consultor", "Script", "Dificuldade", ""].map((h) => (
                 <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">
                   {h}
                 </th>
@@ -92,6 +94,7 @@ export function ListaReativacoes({
                 <td className="max-w-56 truncate px-3 py-1.5 font-medium" title={r.associado}>{r.associado}</td>
                 <td className="px-3 py-1.5 font-mono text-xs">{r.placa ?? "–"}</td>
                 <td className="px-3 py-1.5 tabular-nums">{r.venc ?? "–"}</td>
+                <td className="px-3 py-1.5 text-center font-semibold tabular-nums">{r.reativou ?? "–"}</td>
                 <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{r.promocional != null ? brl(r.promocional) : "–"}</td>
                 <td className="px-3 py-1.5">{r.data_pgto ? <Badge variant="outline" className="text-emerald-600">{fmtData(r.data_pgto)}</Badge> : "–"}</td>
                 <td className="whitespace-nowrap px-3 py-1.5">{r.acompanhamento ?? "–"}</td>
@@ -112,7 +115,7 @@ export function ListaReativacoes({
             ))}
             {filtradas.length === 0 && (
               <tr>
-                <td colSpan={11} className="p-8 text-center text-muted-foreground">
+                <td colSpan={12} className="p-8 text-center text-muted-foreground">
                   Nenhuma reativação encontrada.
                 </td>
               </tr>
@@ -130,7 +133,7 @@ export function ListaReativacoes({
 
       {editando && (
         <ModalSimples titulo={`Editar — ${editando.associado}`} onFechar={() => setEditando(null)}>
-          <FormReativacao inicial={editando} opcoesDo={opcoesDo} onSalvar={salvar} onCancelar={() => setEditando(null)} />
+          <FormReativacao inicial={editando} opcoesDo={opcoesDo} onSalvar={salvar} onCancelar={() => setEditando(null)} travarAcompanhamento={travarAcompanhamento} />
         </ModalSimples>
       )}
     </div>

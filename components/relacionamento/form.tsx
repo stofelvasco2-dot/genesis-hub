@@ -45,6 +45,17 @@ function Sugestao({ valor, onChange, opcoes, id }: { valor: string; onChange: (v
   );
 }
 
+/** Máscara de dinheiro: digita só números e o 1.234,56 se forma sozinho. */
+function mascaraMoeda(texto: string) {
+  const d = texto.replace(/\D/g, "").replace(/^0+/, "");
+  if (!d) return "";
+  const c = d.padStart(3, "0");
+  const inteiro = c.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return inteiro + "," + c.slice(-2);
+}
+const doNumero = (n: unknown) => (n == null || n === "" ? "" : mascaraMoeda(Number(n).toFixed(2)));
+const paraNumero = (t: string) => (t === "" ? null : Number(t.replace(/\./g, "").replace(",", ".")));
+
 const vazio = (): Record<string, string> => ({
   associado: "", placa: "", dt_adesao: "", ultimo_boleto: "", data_reativacao: hojeISO(), venc: "", mensalidade: "", promocional: "",
   data_pgto: "", vistoria: "", manutencao: "", acompanhamento: "", consultor: "", novo_consultor: "", categoria: "", situacao_atual: "",
@@ -57,6 +68,8 @@ function deLinha(r: RelReativacao): Record<string, string> {
     const v = (r as unknown as Record<string, unknown>)[k];
     o[k] = v == null ? "" : String(v);
   }
+  o.mensalidade = doNumero(r.mensalidade);
+  o.promocional = doNumero(r.promocional);
   return o;
 }
 
@@ -66,6 +79,7 @@ export function FormReativacao({
   onSalvar,
   onCancelar,
   euAcompanho,
+  travarAcompanhamento,
 }: {
   inicial?: RelReativacao;
   opcoesDo: (g: GrupoOpcao) => string[];
@@ -73,17 +87,19 @@ export function FormReativacao({
   onCancelar?: () => void;
   /** Nome da colaboradora logada (sugestão de acompanhamento). */
   euAcompanho?: string;
+  /** Colaboradora comum não troca o nome do acompanhamento. */
+  travarAcompanhamento?: boolean;
 }) {
   const [f, setF] = useState<Record<string, string>>(() => {
     if (inicial) return deLinha(inicial);
     const v = vazio();
-    if (euAcompanho && opcoesDo("acompanhamento").includes(euAcompanho)) v.acompanhamento = euAcompanho;
+    if (euAcompanho) v.acompanhamento = euAcompanho;
     return v;
   });
   const [salvando, setSalvando] = useState(false);
   const set = (k: string) => (v: string) => setF((p) => ({ ...p, [k]: v }));
   const txt = (k: string) => f[k].trim() || null;
-  const numero = (k: string) => (f[k] === "" ? null : Number(f[k].replace(",", ".")));
+  const numero = (k: string) => paraNumero(f[k]);
   const data = (k: string) => f[k] || null;
 
   // promocional costuma ser igual à mensalidade: sugere enquanto não foi mexido
@@ -168,10 +184,10 @@ export function FormReativacao({
             <Escolha valor={f.venc} onChange={set("venc")} opcoes={["5", "10", "15", "20", "25"]} />
           </Campo>
           <Campo label="Mensalidade (R$)">
-            <input inputMode="decimal" className={cls} value={f.mensalidade} onChange={(e) => mudaMensalidade(e.target.value)} />
+            <input inputMode="decimal" className={cls} value={f.mensalidade} onChange={(e) => mudaMensalidade(mascaraMoeda(e.target.value))} placeholder="0,00" />
           </Campo>
           <Campo label="Promocional (R$)">
-            <input inputMode="decimal" className={cls} value={f.promocional} onChange={(e) => set("promocional")(e.target.value)} />
+            <input inputMode="decimal" className={cls} value={f.promocional} onChange={(e) => set("promocional")(mascaraMoeda(e.target.value))} placeholder="0,00" />
           </Campo>
           <Campo label="Data do pagamento">
             <input type="date" className={cls} value={f.data_pgto} onChange={(e) => set("data_pgto")(e.target.value)} />
@@ -191,8 +207,12 @@ export function FormReativacao({
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Quem atendeu</h3>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Campo label="Acompanhamento (colaboradora)">
+          <Campo label={travarAcompanhamento ? "Acompanhamento (você)" : "Acompanhamento (colaboradora)"}>
+            {travarAcompanhamento ? (
+              <input className={cls + " cursor-not-allowed bg-muted/50"} value={f.acompanhamento} readOnly />
+            ) : (
             <Sugestao id="dl-acomp" valor={f.acompanhamento} onChange={set("acompanhamento")} opcoes={opcoesDo("acompanhamento")} />
+            )}
           </Campo>
           <Campo label="Consultor (anterior)">
             <Sugestao id="dl-cons" valor={f.consultor} onChange={set("consultor")} opcoes={opcoesDo("consultor")} />
