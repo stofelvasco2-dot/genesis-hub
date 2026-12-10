@@ -20,7 +20,7 @@ function Grupo({ id, titulo, ajuda, opcoes, acoes }: { id: GrupoOpcao; titulo: s
   const [aberto, setAberto] = useState(false);
   const todas = opcoes.filter((o) => o.grupo === id);
   const ocultas = todas.filter((o) => !o.ativo);
-  const [verOcultas, setVerOcultas] = useState(false);
+  const [verOcultas, setVerOcultas] = useState(true);
   // ativas primeiro; as ocultas ficam recolhidas numa seção à parte
   const lista = verOcultas ? [...todas.filter((o) => o.ativo), ...ocultas] : todas.filter((o) => o.ativo);
   const mostrar = aberto ? lista : lista.slice(0, 8);
