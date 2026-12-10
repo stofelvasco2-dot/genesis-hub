@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { LayoutDashboard, KanbanSquare, ListTodo, Settings, LogOut, Package, LayoutGrid } from "lucide-react";
+import { LayoutDashboard, KanbanSquare, ListTodo, Settings, LogOut, Package, LayoutGrid, CalendarDays, History } from "lucide-react";
 import { ferramentaDoCaminho } from "@/lib/ferramentas";
 import { useStore } from "@/lib/store";
 import { LOGO_URL } from "@/lib/branding";
@@ -14,7 +14,12 @@ const NAV_POR_FERRAMENTA = {
     { name: "Kanban", href: "/kanban", icon: KanbanSquare },
     { name: "Todas as Tarefas", href: "/tasks", icon: ListTodo },
   ],
-  comercial: [{ name: "Estoque", href: "/comercial", icon: Package }],
+  comercial: [
+    { name: "Visão geral", href: "/comercial", icon: LayoutDashboard, aba: "geral" },
+    { name: "Agenda", href: "/comercial?aba=agenda", icon: CalendarDays, aba: "agenda" },
+    { name: "Itens", href: "/comercial?aba=itens", icon: Package, aba: "itens" },
+    { name: "Histórico", href: "/comercial?aba=historico", icon: History, aba: "historico" },
+  ] as { name: string; href: string; icon: typeof Package; aba?: string }[],
 };
 
 const ADMIN_ITEMS = [
@@ -23,12 +28,16 @@ const ADMIN_ITEMS = [
 
 export function Sidebar({ isOpen, setIsOpen, isMobile }: { isOpen: boolean; setIsOpen: (val: boolean) => void; isMobile: boolean }) {
   const pathname = usePathname();
-  const { currentUser, signOut, acessos, isAdminMaster } = useStore();
+  const { currentUser, signOut, acessos, isAdminMaster, nivelEm } = useStore();
+  const abaAtual = useSearchParams().get("aba") ?? "geral";
   const ferramenta = ferramentaDoCaminho(pathname) ?? "marketing";
   const temVariasFerramentas = isAdminMaster || acessos.length > 1;
 
   const isAdminOrGestor = ferramenta === 'marketing' && (currentUser?.role === 'Admin' || currentUser?.role === 'Gestor');
-  const navItems = NAV_POR_FERRAMENTA[ferramenta];
+  const navItems: { name: string; href: string; icon: typeof Package; aba?: string }[] = [...NAV_POR_FERRAMENTA[ferramenta]];
+  if (ferramenta === "comercial" && (isAdminMaster || nivelEm("comercial") === "Gestor")) {
+    navItems.push({ name: "Configurações", href: "/comercial?aba=config", icon: Settings, aba: "config" });
+  }
 
   return (
     <aside className={cn(
@@ -59,7 +68,7 @@ export function Sidebar({ isOpen, setIsOpen, isMobile }: { isOpen: boolean; setI
           </Link>
         )}
         {navItems.map((item) => {
-          const isActive = pathname === item.href;
+          const isActive = item.aba !== undefined ? pathname === "/comercial" && abaAtual === item.aba : pathname === item.href;
           return (
             <Link
               key={item.name}

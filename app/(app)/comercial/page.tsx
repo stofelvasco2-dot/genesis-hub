@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   addMonths,
   eachDayOfInterval,
@@ -63,6 +64,22 @@ const periodo = (a: EstAlocacao) =>
   a.data_inicio === a.data_fim ? fmt(a.data_inicio) : `${fmt(a.data_inicio)} → ${fmt(a.data_fim)}`;
 
 export default function EstoquePage() {
+  return (
+    <Suspense fallback={null}>
+      <EstoqueConteudo />
+    </Suspense>
+  );
+}
+
+const TITULOS: Record<Aba, { titulo: string; sub: string }> = {
+  geral: { titulo: "Visão geral", sub: "Resumo do estoque, quem está com o quê agora e os próximos eventos." },
+  agenda: { titulo: "Agenda", sub: "Eventos, datas, responsáveis e o que cada um levou." },
+  itens: { titulo: "Itens", sub: "Catálogo de materiais, quantidades e categorias." },
+  historico: { titulo: "Histórico", sub: "Tudo que entrou, saiu e voltou do estoque." },
+  config: { titulo: "Configurações", sub: "Responsáveis do estoque, convites e categorias." },
+};
+
+function EstoqueConteudo() {
   const { users, currentUser, isAdminMaster, nivelEm } = useStore();
   const est = useEstoque(currentUser?.id);
   // Admin master e Gestores do Comercial configuram responsáveis e convites.
@@ -70,7 +87,9 @@ export default function EstoquePage() {
   // Todos os usuários podem excluir itens, eventos e reservas.
   const podeGerir = true;
 
-  const [aba, setAba] = useState<Aba>("geral");
+  // A aba vem do menu lateral (?aba=agenda, ?aba=itens...).
+  const abaUrl = (useSearchParams().get("aba") as Aba | null) ?? "geral";
+  const aba: Aba = abaUrl in TITULOS && (abaUrl !== "config" || podeConfigurar) ? abaUrl : "geral";
   const [busca, setBusca] = useState("");
   const [filtroCat, setFiltroCat] = useState("");
   const [catModal, setCatModal] = useState(false);
@@ -206,19 +225,17 @@ export default function EstoquePage() {
   const ativas = est.alocacoes.filter((a) => a.status !== "cancelado");
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 p-4 sm:p-8 max-w-7xl w-full mx-auto">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Estoque de Materiais</h2>
-          <p className="text-muted-foreground mt-2">
-            Controle de materiais da Genesis: quantidade, onde estão e quem é o responsável em cada evento.
-          </p>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{TITULOS[aba].titulo}</h2>
+          <p className="text-sm text-muted-foreground mt-1">{TITULOS[aba].sub}</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setItemModal({ open: true, item: null })}>
             <Plus className="w-4 h-4 mr-1" /> Novo item
           </Button>
-          <Button onClick={() => setEventoModal({ open: true })}>
+          <Button className="bg-blue-600 text-white hover:bg-blue-700" onClick={() => setEventoModal({ open: true })}>
             <CalendarDays className="w-4 h-4 mr-1" /> Novo evento
           </Button>
         </div>
@@ -229,21 +246,6 @@ export default function EstoquePage() {
           {est.erro}
         </div>
       )}
-
-      <div className="flex gap-1 border-b">
-        {ABAS.filter((t) => t.id !== "config" || podeConfigurar).map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setAba(t.id)}
-            className={cn(
-              "px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors",
-              aba === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
 
       {/* ---------------- VISÃO GERAL ---------------- */}
       {aba === "geral" && (
