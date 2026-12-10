@@ -276,6 +276,86 @@ export function diasAtraso(a: EstAlocacao) {
   return Math.max(Math.round((hoje.getTime() - prazo.getTime()) / 86400000), 0);
 }
 
+/* ---------------- Histórico agrupado (uma linha por operação) ---------------- */
+
+export type ChipHist = { txt: string; tom: "ok" | "warn" | "bad" | "info" };
+export type EntradaHist = {
+  id: string;
+  quando: string;
+  kind: string;
+  titulo: string;
+  chips: ChipHist[];
+  solicitante: string | null;
+  evento: string | null;
+  obs: string | null;
+  por: string | null;
+  itemId: string;
+};
+
+const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
+
+/**
+ * Junta tudo que aconteceu com os itens numa linha do tempo legível:
+ * cada devolução vira UM registro com o resumo (voltaram OK / defeito / extraviado).
+ */
+export function montarHistorico(movs: EstMov[], devolucoes: EstDevolucao[], alocacoes: EstAlocacao[]): EntradaHist[] {
+  const aloc = new Map(alocacoes.map((a) => [a.id, a]));
+  const comEtapas = new Set(devolucoes.map((d) => d.alocacao_id));
+  const out: EntradaHist[] = [];
+
+  for (const d of devolucoes) {
+    const a = aloc.get(d.alocacao_id);
+    if (!a) continue;
+    const chips: ChipHist[] = [];
+    if (d.quantidade_devolvida > 0) chips.push({ txt: plural(d.quantidade_devolvida, "voltou OK", "voltaram OK"), tom: "ok" });
+    if (d.quantidade_defeito > 0) chips.push({ txt: plural(d.quantidade_defeito, "com defeito", "com defeito"), tom: "bad" });
+    if (d.quantidade_extraviada > 0) chips.push({ txt: plural(d.quantidade_extraviada, "extraviado", "extraviados"), tom: "bad" });
+    out.push({
+      id: "d-" + d.id,
+      quando: d.created_at,
+      kind: "devolucao",
+      titulo: "Devolução",
+      chips,
+      solicitante: a.responsavel_nome,
+      evento: a.evento,
+      obs: d.obs,
+      por: d.registrado_por,
+      itemId: a.item_id,
+    });
+  }
+
+  for (const m of movs) {
+    // devoluções novas já aparecem agrupadas acima
+    if (["devolucao", "defeito", "extravio"].includes(m.tipo) && m.alocacao_id && comEtapas.has(m.alocacao_id)) continue;
+    const a = m.alocacao_id ? aloc.get(m.alocacao_id) : undefined;
+    const chips: ChipHist[] = [];
+    if (m.tipo !== "edicao") {
+      const q = Math.abs(m.quantidade);
+      const sinal = m.quantidade < 0 ? "−" : ["ajuste", "entrada", "encontrado"].includes(m.tipo) ? "+" : "";
+      const tom: ChipHist["tom"] = ["defeito", "extravio", "perda", "descarte"].includes(m.tipo)
+        ? "bad"
+        : ["devolucao", "reparo", "encontrado", "entrada"].includes(m.tipo)
+          ? "ok"
+          : "info";
+      chips.push({ txt: `${sinal}${q} un.`, tom });
+    }
+    out.push({
+      id: "m-" + m.id,
+      quando: m.created_at,
+      kind: m.tipo,
+      titulo: MOV_LABEL[m.tipo],
+      chips,
+      solicitante: m.solicitante_nome,
+      evento: a?.evento ?? ((m.detalhes as { evento?: string } | null)?.evento ?? null),
+      obs: m.tipo === "retirada" ? null : m.motivo,
+      por: m.user_id,
+      itemId: m.item_id,
+    });
+  }
+
+  return out.sort((x, y) => y.quando.localeCompare(x.quando));
+}
+
 export function useEstoque(userId?: string) {
   const [itens, setItens] = useState<EstItem[]>([]);
   const [alocacoes, setAlocacoes] = useState<EstAlocacao[]>([]);

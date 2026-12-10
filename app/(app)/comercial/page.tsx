@@ -45,7 +45,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfiguracoesEstoque } from "@/components/estoque/configuracoes";
-import { HistoricoItemModal } from "@/components/estoque/detalhe";
+import { HistoricoItemModal, LinhaHistorico } from "@/components/estoque/detalhe";
 import { DetalheAlocacao } from "@/components/estoque/detalhe";
 import {
   CategoriasModal,
@@ -58,7 +58,7 @@ import {
   ItemFormModal,
   MovimentoModal,
 } from "@/components/estoque/forms";
-import { EstDefeito } from "@/lib/estoque";
+import { EstDefeito, montarHistorico } from "@/lib/estoque";
 import { cn } from "@/lib/utils";
 
 type Aba = "geral" | "agenda" | "itens" | "historico" | "config";
@@ -128,6 +128,17 @@ function EstoqueConteudo() {
   const comQuem = est.alocacoes.filter((a) => a.status === "retirado");
   const atrasadas = comQuem.filter((a) => estaAtrasada(a, est.saldos));
   const emDefeito = est.defeitos.filter((d) => d.status === "em_defeito").reduce((t, d) => t + d.quantidade, 0);
+  const entradasHist = useMemo(
+    () => montarHistorico(est.movs, est.devolucoes, est.alocacoes),
+    [est.movs, est.devolucoes, est.alocacoes]
+  );
+  const entradasFiltradas = entradasHist.filter(
+    (e) =>
+      (!histTipo || e.kind === histTipo) &&
+      `${itemById.get(e.itemId)?.nome ?? ""} ${e.solicitante ?? ""} ${e.evento ?? ""} ${e.obs ?? ""}`
+        .toLowerCase()
+        .includes(histBusca.toLowerCase())
+  );
   const movsFiltrados = est.movs.filter(
     (m) =>
       (!histTipo || m.tipo === histTipo) &&
@@ -632,6 +643,9 @@ function EstoqueConteudo() {
                           <Button size="icon" variant="ghost" title="Editar" onClick={() => setItemModal({ open: true, item: i })}>
                             <Pencil className="w-4 h-4" />
                           </Button>
+                          <Button size="sm" variant="outline" title="Ver o histórico completo do item" onClick={() => setHistItem({ id: i.id, solic: null })}>
+                            Histórico
+                          </Button>
                           <Button size="sm" variant="ghost" title="Registrar defeito" onClick={() => setDefItem(i)}>
                             Defeito
                           </Button>
@@ -711,7 +725,10 @@ function EstoqueConteudo() {
               onChange={(e) => setHistTipo(e.target.value)}
             >
               <option value="">Todos os tipos</option>
-              {Object.entries(MOV_LABEL).map(([k, v]) => (
+              <option value="devolucao">Devolução</option>
+              {Object.entries(MOV_LABEL)
+                .filter(([k]) => k !== "devolucao")
+                .map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
@@ -720,42 +737,13 @@ function EstoqueConteudo() {
           </div>
 
           {histView === "linha" && (
-            <div className="border rounded-md bg-card">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Data</TableHead>
-                    <TableHead>Item</TableHead>
-                    <TableHead>Movimento</TableHead>
-                    <TableHead className="text-center">Qtd</TableHead>
-                    <TableHead>Solicitante</TableHead>
-                    <TableHead>Detalhe</TableHead>
-                    <TableHead>Registrado por</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {movsFiltrados.map((m) => (
-                    <TableRow key={m.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setHistItem({ id: m.item_id, solic: m.solicitante_nome })}>
-                      <TableCell className="whitespace-nowrap">
-                        {format(parseISO(m.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR })}
-                      </TableCell>
-                      <TableCell className="font-medium">{itemById.get(m.item_id)?.nome ?? "(item removido)"}</TableCell>
-                      <TableCell>{MOV_LABEL[m.tipo]}</TableCell>
-                      <TableCell className="text-center">{m.tipo === "edicao" ? "—" : m.quantidade}</TableCell>
-                      <TableCell>{m.solicitante_nome ?? "—"}</TableCell>
-                      <TableCell>{m.motivo ?? "—"}</TableCell>
-                      <TableCell>{users.find((u) => u.id === m.user_id)?.name ?? "—"}</TableCell>
-                    </TableRow>
-                  ))}
-                  {movsFiltrados.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center h-24 text-muted-foreground">
-                        Sem movimentações registradas.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+            <div className="rounded-md border bg-card p-5">
+              <ol className="relative ml-2 space-y-5 border-l pl-5">
+                {entradasFiltradas.map((e) => (
+                  <LinhaHistorico key={e.id} e={e} users={users} itemNome={itemById.get(e.itemId)?.nome ?? "(item removido)"} />
+                ))}
+                {entradasFiltradas.length === 0 && <li className="text-sm text-muted-foreground">Sem movimentações registradas.</li>}
+              </ol>
             </div>
           )}
 
@@ -894,6 +882,10 @@ function EstoqueConteudo() {
       <HistoricoItemModal
         item={histItem ? (itemById.get(histItem.id) ?? null) : null}
         movs={est.movs}
+        devolucoes={est.devolucoes}
+        alocacoes={est.alocacoes}
+        defeitos={est.defeitos}
+        saldos={est.saldos}
         users={users}
         filtroSolicitante={histItem?.solic}
         onClose={() => setHistItem(null)}

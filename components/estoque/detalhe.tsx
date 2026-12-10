@@ -8,6 +8,9 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   EstAlocacao,
+  EntradaHist,
+  ChipHist,
+  EstDefeito,
   EstDevolucao,
   EstEvento,
   EstItem,
@@ -16,6 +19,7 @@ import {
   STATUS_COLOR,
   STATUS_LABEL,
   estaAtrasada,
+  montarHistorico,
   prazoDevolucao,
 } from "@/lib/estoque";
 import { User } from "@/lib/types";
@@ -208,23 +212,95 @@ export function DetalheAlocacao({
 
 /* ---------------- Histórico completo de um item (popup grande) ---------------- */
 
+const TOM: Record<ChipHist["tom"], string> = {
+  ok: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+  warn: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30",
+  bad: "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30",
+  info: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
+};
+const COR_PONTO: Record<string, string> = {
+  devolucao: "bg-emerald-500",
+  retirada: "bg-amber-500",
+  defeito: "bg-red-500",
+  extravio: "bg-red-500",
+  descarte: "bg-red-500",
+  perda: "bg-red-500",
+  reparo: "bg-emerald-500",
+  encontrado: "bg-emerald-500",
+  entrada: "bg-blue-500",
+};
+
+export function LinhaHistorico({ e, users, itemNome }: { e: EntradaHist; users: User[]; itemNome?: string }) {
+  return (
+    <li className="relative">
+      <span className={cn("absolute -left-[26px] top-1.5 h-2.5 w-2.5 rounded-full", COR_PONTO[e.kind] ?? "bg-muted-foreground")} />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-sm font-semibold">{e.titulo}</span>
+        {itemNome && <span className="text-sm text-muted-foreground">· {itemNome}</span>}
+        {e.chips.map((c, i) => (
+          <span key={i} className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", TOM[c.tom])}>
+            {c.txt}
+          </span>
+        ))}
+      </div>
+      <div className="text-xs text-muted-foreground">
+        {fmtHora(e.quando)}
+        {e.solicitante ? ` · Solicitante: ${e.solicitante}` : ""}
+        {e.evento ? ` · Evento: ${e.evento}` : ""}
+      </div>
+      {e.obs && <div className="mt-1 rounded-md bg-muted/40 px-2.5 py-1.5 text-sm">{e.obs}</div>}
+      {e.por && <div className="mt-0.5 text-[11px] text-muted-foreground">Registrado por {users.find((u) => u.id === e.por)?.name ?? "—"}</div>}
+    </li>
+  );
+}
+
 export function HistoricoItemModal({
   item,
   movs,
+  devolucoes,
+  alocacoes,
+  defeitos,
+  saldos,
   users,
   filtroSolicitante,
   onClose,
 }: {
   item: EstItem | null;
   movs: EstMov[];
+  devolucoes: EstDevolucao[];
+  alocacoes: EstAlocacao[];
+  defeitos: EstDefeito[];
+  saldos: Map<string, number>;
   users: User[];
   /** Se informado, mostra só o que envolve esse solicitante. */
   filtroSolicitante?: string | null;
   onClose: () => void;
 }) {
+  const alocsItem = item ? alocacoes.filter((a) => a.item_id === item.id) : [];
+  const idsItem = new Set(alocsItem.map((a) => a.id));
+  const devItem = devolucoes.filter((d) => idsItem.has(d.alocacao_id));
   const lista = item
-    ? movs.filter((m) => m.item_id === item.id && (!filtroSolicitante || m.solicitante_nome === filtroSolicitante))
+    ? montarHistorico(
+        movs.filter((m) => m.item_id === item.id),
+        devItem,
+        alocsItem
+      ).filter((e) => !filtroSolicitante || e.solicitante === filtroSolicitante)
     : [];
+
+  const comSolicitantes = alocsItem.filter((a) => a.status === "retirado").reduce((t, a) => t + (saldos.get(a.id) ?? 0), 0);
+  const voltaramOk = devItem.reduce((t, d) => t + d.quantidade_devolvida, 0);
+  const extraviadas = devItem.reduce((t, d) => t + d.quantidade_extraviada, 0);
+  const emDefeito = defeitos.filter((d) => item && d.item_id === item.id && d.status === "em_defeito").reduce((t, d) => t + d.quantidade, 0);
+  const defeitosTotal = defeitos.filter((d) => item && d.item_id === item.id).reduce((t, d) => t + d.quantidade, 0);
+
+  const cards = [
+    { l: "Total no estoque", v: item?.quantidade_total ?? 0, c: "" },
+    { l: "Com solicitantes agora", v: comSolicitantes, c: comSolicitantes ? "text-amber-500" : "" },
+    { l: "Já voltaram OK", v: voltaramOk, c: "text-emerald-500" },
+    { l: "Defeitos (total / abertos)", v: `${defeitosTotal} / ${emDefeito}`, c: defeitosTotal ? "text-red-500" : "" },
+    { l: "Extraviados", v: extraviadas, c: extraviadas ? "text-red-500" : "" },
+  ];
+
   return (
     <Dialog open={!!item} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl max-h-[88vh] overflow-y-auto">
@@ -234,24 +310,23 @@ export function HistoricoItemModal({
         </DialogTitle>
         {item && (
           <p className="text-sm text-muted-foreground">
-            {item.categoria} · total {item.quantidade_total} un.
+            {item.categoria}
+            {item.local_armazenamento ? ` · ${item.local_armazenamento}` : ""}
           </p>
         )}
-        <ol className="relative ml-2 space-y-4 border-l pl-5">
-          {lista.map((m) => (
-            <li key={m.id} className="relative">
-              <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-primary" />
-              <div className="text-sm font-medium">
-                {MOV_LABEL[m.tipo]}
-                {m.tipo === "edicao" ? "" : ` · ${m.quantidade > 0 && ["ajuste", "entrada", "encontrado"].includes(m.tipo) ? "+" : m.quantidade < 0 ? "−" : ""}${Math.abs(m.quantidade)} un.`}
-                {m.solicitante_nome ? <span className="text-muted-foreground font-normal"> · {m.solicitante_nome}</span> : null}
+        {!filtroSolicitante && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {cards.map((c) => (
+              <div key={c.l} className="rounded-lg border bg-muted/30 p-3">
+                <div className="text-[11px] leading-tight text-muted-foreground">{c.l}</div>
+                <div className={cn("mt-1 text-xl font-bold", c.c)}>{c.v}</div>
               </div>
-              <div className="text-xs text-muted-foreground">
-                {fmtHora(m.created_at)}
-                {m.user_id ? ` · registrado por ${users.find((u) => u.id === m.user_id)?.name ?? ""}` : ""}
-              </div>
-              {m.motivo && <div className="mt-0.5 text-sm text-muted-foreground">{m.motivo}</div>}
-            </li>
+            ))}
+          </div>
+        )}
+        <ol className="relative ml-2 space-y-5 border-l pl-5">
+          {lista.map((e) => (
+            <LinhaHistorico key={e.id} e={e} users={users} />
           ))}
           {lista.length === 0 && <li className="text-sm text-muted-foreground">Sem registros.</li>}
         </ol>
