@@ -11,6 +11,15 @@ export type User = {
   email?: string;
   department?: Department | string;
   active?: boolean;
+  /** Controla os acessos de todas as ferramentas. */
+  admin_master?: boolean;
+};
+
+export type Ferramenta = "marketing" | "comercial";
+
+export type Acesso = {
+  ferramenta: Ferramenta;
+  nivel: string;
 };
 
 export type Category = string;

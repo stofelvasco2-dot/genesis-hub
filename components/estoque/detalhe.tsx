@@ -15,6 +15,7 @@ import {
   STATUS_COLOR,
   STATUS_LABEL,
   estaAtrasada,
+  prazoDevolucao,
 } from "@/lib/estoque";
 import { User } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -93,7 +94,7 @@ export function DetalheAlocacao({
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
               {atrasada && (
                 <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
-                  Devolução atrasada: o evento terminou em {fmtData(a.data_fim)} e o item ainda não voltou.
+                  Devolução atrasada: o prazo era {fmtData(prazoDevolucao(a))} e o item ainda não voltou.
                 </div>
               )}
 
@@ -102,6 +103,9 @@ export function DetalheAlocacao({
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Campo icon={CalendarDays} label="Período">
                     {a.data_inicio === a.data_fim ? fmtData(a.data_inicio) : `${fmtData(a.data_inicio)} → ${fmtData(a.data_fim)}`}
+                  </Campo>
+                  <Campo icon={CalendarDays} label="Devolver até">
+                    {fmtData(prazoDevolucao(a))}
                   </Campo>
                   <Campo icon={UserIcon} label="Responsável">
                     {a.responsavel_nome ?? "—"}

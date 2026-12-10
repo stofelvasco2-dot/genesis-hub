@@ -1,6 +1,6 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
-import { Task, User, Category, Priority, Status, Comment, TimelineEvent, Notification, StageOwner, TaskCollaborator } from "./types";
+import { Acesso, Ferramenta, Task, User, Category, Priority, Status, Comment, TimelineEvent, Notification, StageOwner, TaskCollaborator } from "./types";
 import { supabase } from "./supabase";
 import { useRouter, usePathname } from "next/navigation";
 import { toast } from "sonner";
@@ -17,6 +17,12 @@ type StoreContextType = {
   notifications: Notification[];
   unreadCount: number;
   stageOwners: StageOwner[];
+  /** Ferramentas liberadas para o usuário logado. */
+  acessos: Acesso[];
+  acessosLoaded: boolean;
+  isAdminMaster: boolean;
+  temAcesso: (f: Ferramenta) => boolean;
+  nivelEm: (f: Ferramenta) => string | null;
   isLoaded: boolean;
   addTask: (task: Omit<Task, "id" | "createdAt" | "comments" | "timeline" | "updatedAt" | "collaborators">) => Promise<void>;
   updateTask: (id: string, updates: Partial<Task>, modifierId: string) => Promise<void>;
@@ -40,6 +46,10 @@ const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 async function resolveCurrentUser(session: any): Promise<User | null> {
   if (!supabase) return null;
+
+  // Convite do admin master: aplica os acessos definidos no convite (idempotente).
+  const conviteId = session.user.user_metadata?.convite;
+  if (conviteId) await supabase.rpc("consumir_convite", { p: conviteId });
 
   // Busca por ID (não por e-mail) — é o vínculo real e evita duplicidade/atraso do trigger.
   const { data: existingUser } = await supabase.from("users").select("*").eq("id", session.user.id).maybeSingle();
@@ -72,6 +82,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [roles, setRoles] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [stageOwners, setStageOwners] = useState<StageOwner[]>([]);
+  const [acessos, setAcessos] = useState<Acesso[]>([]);
+  const [acessosLoaded, setAcessosLoaded] = useState(false);
   
   const [isLoaded, setIsLoaded] = useState(false);
   const router = useRouter();
@@ -961,16 +973,47 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     await refreshTasks();
   };
 
+  // Carrega as ferramentas liberadas para o usuário logado.
+  useEffect(() => {
+    if (!supabase || !currentUser?.id) {
+      setAcessos([]);
+      setAcessosLoaded(false);
+      return;
+    }
+    let cancelado = false;
+    (async () => {
+      const { data, error } = await supabase!.from("acessos").select("ferramenta, nivel").eq("user_id", currentUser.id);
+      if (cancelado) return;
+      if (error) {
+        // Tabela ainda não criada (SQL da plataforma não rodou): mantém o comportamento antigo, tudo liberado.
+        setAcessos([
+          { ferramenta: "marketing", nivel: "Colaborador" },
+          { ferramenta: "comercial", nivel: "Colaborador" },
+        ]);
+      } else {
+        setAcessos((data as Acesso[]) || []);
+      }
+      setAcessosLoaded(true);
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [currentUser?.id]);
+
   if (!isLoaded) {
     return <div className="flex h-screen items-center justify-center bg-slate-50"><div className="w-8 h-8 rounded-full border-4 border-slate-200 border-t-blue-600 animate-spin"></div></div>;
   }
 
   const unreadCount = notifications.filter(n => !n.read).length;
+  const isAdminMaster = !!currentUser?.admin_master;
+  const temAcesso = (f: Ferramenta) => isAdminMaster || acessos.some((a) => a.ferramenta === f);
+  const nivelEm = (f: Ferramenta) => acessos.find((a) => a.ferramenta === f)?.nivel ?? null;
 
   return (
     <StoreContext.Provider value={{ 
       users, currentUser, tasks, departments, categories, priorities, statuses, roles, 
       notifications, unreadCount, stageOwners,
+      acessos, acessosLoaded, isAdminMaster, temAcesso, nivelEm,
       isLoaded, addTask, updateTask, addComment, moveTaskStatus, refreshTasks, signOut,
       addOption, removeOption, markNotificationRead, markAllNotificationsRead,
       addStageOwner, removeStageOwner,

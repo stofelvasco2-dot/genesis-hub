@@ -30,8 +30,18 @@ export type EstEvento = {
   created_at: string;
 };
 
+export type EstResponsavel = {
+  id: string;
+  nome: string;
+  email: string | null;
+  user_id: string | null;
+  externo: boolean;
+  created_at: string;
+};
+
 export type LinhaEvento = {
   item_id: string;
+  devolver_ate: string | null;
   quantidade: number;
   responsavel_id: string | null;
   responsavel_nome: string | null;
@@ -46,6 +56,7 @@ export type EstAlocacao = {
   data_inicio: string; // yyyy-MM-dd
   data_fim: string;
   quantidade: number;
+  devolver_ate: string | null; // yyyy-MM-dd
   responsavel_id: string | null;
   responsavel_nome: string | null;
   status: StatusAlocacao;
@@ -124,10 +135,16 @@ export function ocupaEstoque(a: EstAlocacao, item: EstItem) {
 }
 
 /** Item retirado e ainda não devolvido continua ocupado até voltar (mesmo após a data fim). */
+/** Data limite combinada para devolução (padrão: fim do evento). */
+export function prazoDevolucao(a: EstAlocacao) {
+  return a.devolver_ate || a.data_fim;
+}
+
 export function fimEfetivo(a: EstAlocacao) {
-  if (a.status !== "retirado") return a.data_fim;
+  const fim = a.devolver_ate && a.devolver_ate > a.data_fim ? a.devolver_ate : a.data_fim;
+  if (a.status !== "retirado") return fim;
   const hoje = hojeISO();
-  return a.data_fim > hoje ? a.data_fim : hoje;
+  return fim > hoje ? fim : hoje;
 }
 
 /** Quantidade comprometida do item dentro de um período. */
@@ -156,14 +173,14 @@ export function disponivelHoje(item: EstItem, alocacoes: EstAlocacao[]) {
     .filter((a) => {
       if (a.item_id !== item.id || !ocupaEstoque(a, item)) return false;
       if (a.status === "retirado") return true; // está fora até devolver
-      return periodosSobrepoem(a.data_inicio, a.data_fim, hoje, hoje);
+      return periodosSobrepoem(a.data_inicio, fimEfetivo(a), hoje, hoje);
     })
     .reduce((s, a) => s + a.quantidade, 0);
   return Math.max(item.quantidade_total - usado, 0);
 }
 
 export function estaAtrasada(a: EstAlocacao) {
-  return a.status === "retirado" && a.data_fim < hojeISO();
+  return a.status === "retirado" && prazoDevolucao(a) < hojeISO();
 }
 
 export function useEstoque(userId?: string) {
@@ -171,6 +188,7 @@ export function useEstoque(userId?: string) {
   const [alocacoes, setAlocacoes] = useState<EstAlocacao[]>([]);
   const [eventos, setEventos] = useState<EstEvento[]>([]);
   const [catsDb, setCatsDb] = useState<string[]>([]);
+  const [responsaveis, setResponsaveis] = useState<EstResponsavel[]>([]);
   const [movs, setMovs] = useState<EstMov[]>([]);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -181,12 +199,13 @@ export function useEstoque(userId?: string) {
       setLoading(false);
       return;
     }
-    const [i, a, m, ev, cat] = await Promise.all([
+    const [i, a, m, ev, cat, resp] = await Promise.all([
       supabase.from("est_itens").select("*").order("nome"),
       supabase.from("est_alocacoes").select("*").order("data_inicio"),
       supabase.from("est_movimentacoes").select("*").order("created_at", { ascending: false }).limit(300),
       supabase.from("est_eventos").select("*").order("data_inicio"),
       supabase.from("est_categorias").select("nome").order("nome"),
+      supabase.from("est_responsaveis").select("*").order("nome"),
     ]);
     const firstErr = i.error || a.error || m.error || ev.error;
     if (firstErr) {
@@ -201,6 +220,7 @@ export function useEstoque(userId?: string) {
       setAlocacoes((a.data as EstAlocacao[]) || []);
       setMovs((m.data as EstMov[]) || []);
       setEventos((ev.data as EstEvento[]) || []);
+      setResponsaveis(resp.error ? [] : ((resp.data as EstResponsavel[]) || []));
       // Se a tabela de categorias ainda não existir, cai nas categorias padrão.
       setCatsDb(cat.error ? [] : ((cat.data as { nome: string }[]) || []).map((c) => c.nome));
     }
@@ -282,12 +302,19 @@ export function useEstoque(userId?: string) {
 
   /** Confere se todas as linhas cabem no estoque do período (somando linhas do mesmo item). */
   function validarLinhas(ini: string, fim: string, linhas: LinhaEvento[]): string | null {
-    const porItem = new Map<string, number>();
-    for (const l of linhas) porItem.set(l.item_id, (porItem.get(l.item_id) || 0) + l.quantidade);
-    for (const [itemId, qtd] of porItem) {
+    const porItem = new Map<string, { qtd: number; fim: string }>();
+    for (const l of linhas) {
+      const fimLinha = l.devolver_ate && l.devolver_ate > fim ? l.devolver_ate : fim;
+      const atual = porItem.get(l.item_id);
+      porItem.set(l.item_id, {
+        qtd: (atual?.qtd || 0) + l.quantidade,
+        fim: atual && atual.fim > fimLinha ? atual.fim : fimLinha,
+      });
+    }
+    for (const [itemId, { qtd, fim: fimItem }] of porItem) {
       const item = itens.find((x) => x.id === itemId);
       if (!item) return "Item não encontrado.";
-      const comprometido = quantidadeComprometida(item, alocacoes, ini, fim);
+      const comprometido = quantidadeComprometida(item, alocacoes, ini, fimItem);
       const livre = item.quantidade_total - comprometido;
       if (qtd > livre) {
         return `Conflito: só ${Math.max(livre, 0)} un. de "${item.nome}" disponíveis nesse período (total ${item.quantidade_total}, já reservado ${comprometido}, você pediu ${qtd}).`;
@@ -386,6 +413,34 @@ export function useEstoque(userId?: string) {
     return null;
   }
 
+  async function adicionarResponsavel(r: {
+    nome: string;
+    email: string | null;
+    user_id: string | null;
+    externo: boolean;
+  }): Promise<string | null> {
+    if (!supabase) return "Supabase não configurado.";
+    const nome = r.nome.trim();
+    if (!nome) return "Informe o nome.";
+    if (responsaveis.some((x) => (r.user_id && x.user_id === r.user_id) || x.nome.toLowerCase() === nome.toLowerCase()))
+      return "Essa pessoa já é responsável do estoque.";
+    const { error } = await supabase.from("est_responsaveis").insert([{ ...r, nome }]);
+    if (error)
+      return error.code === "42P01" || error.message.includes("does not exist")
+        ? "Rode o supabase_estoque.sql atualizado no Supabase para habilitar os responsáveis."
+        : error.message;
+    await refresh();
+    return null;
+  }
+
+  async function removerResponsavel(id: string): Promise<string | null> {
+    if (!supabase) return "Supabase não configurado.";
+    const { error } = await supabase.from("est_responsaveis").delete().eq("id", id);
+    if (error) return error.message;
+    await refresh();
+    return null;
+  }
+
   async function excluirEvento(id: string): Promise<string | null> {
     if (!supabase) return "Supabase não configurado.";
     // O histórico de retirada/devolução das linhas do evento some junto com ele.
@@ -439,6 +494,9 @@ export function useEstoque(userId?: string) {
     itens,
     alocacoes,
     eventos,
+    responsaveis,
+    adicionarResponsavel,
+    removerResponsavel,
     categorias,
     adicionarCategoria,
     excluirCategoria,

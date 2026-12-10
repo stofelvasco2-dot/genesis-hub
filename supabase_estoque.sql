@@ -113,3 +113,26 @@ ALTER TABLE est_categorias ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "est_categorias_all" ON est_categorias;
 CREATE POLICY "est_categorias_all" ON est_categorias
     FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- ============================================================
+-- Prazo de devolução por item reservado
+-- ============================================================
+ALTER TABLE est_alocacoes ADD COLUMN IF NOT EXISTS devolver_ate date;
+UPDATE est_alocacoes SET devolver_ate = data_fim WHERE devolver_ate IS NULL;
+
+-- ============================================================
+-- Responsáveis do estoque (do marketing ou de fora)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS est_responsaveis (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    nome text NOT NULL,
+    email text,
+    user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+    externo boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE est_responsaveis ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "est_responsaveis_all" ON est_responsaveis;
+CREATE POLICY "est_responsaveis_all" ON est_responsaveis
+    FOR ALL TO authenticated USING (true) WITH CHECK (true);

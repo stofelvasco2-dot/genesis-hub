@@ -3,16 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { LayoutDashboard, KanbanSquare, ListTodo, Settings, Users, LogOut, Package } from "lucide-react";
+import { LayoutDashboard, KanbanSquare, ListTodo, Settings, LogOut, Package, LayoutGrid } from "lucide-react";
+import { ferramentaDoCaminho } from "@/lib/ferramentas";
 import { useStore } from "@/lib/store";
 import { LOGO_URL } from "@/lib/branding";
 
-const NAV_ITEMS = [
-  { name: "Dashboard", href: "/", icon: LayoutDashboard },
-  { name: "Kanban", href: "/kanban", icon: KanbanSquare },
-  { name: "Todas as Tarefas", href: "/tasks", icon: ListTodo },
-  { name: "Estoque", href: "/estoque", icon: Package },
-];
+const NAV_POR_FERRAMENTA = {
+  marketing: [
+    { name: "Dashboard", href: "/marketing", icon: LayoutDashboard },
+    { name: "Kanban", href: "/kanban", icon: KanbanSquare },
+    { name: "Todas as Tarefas", href: "/tasks", icon: ListTodo },
+  ],
+  comercial: [{ name: "Estoque", href: "/comercial", icon: Package }],
+};
 
 const ADMIN_ITEMS = [
   { name: "Configurações", href: "/admin/settings", icon: Settings },
@@ -20,9 +23,12 @@ const ADMIN_ITEMS = [
 
 export function Sidebar({ isOpen, setIsOpen, isMobile }: { isOpen: boolean; setIsOpen: (val: boolean) => void; isMobile: boolean }) {
   const pathname = usePathname();
-  const { currentUser, signOut } = useStore();
+  const { currentUser, signOut, acessos, isAdminMaster } = useStore();
+  const ferramenta = ferramentaDoCaminho(pathname) ?? "marketing";
+  const temVariasFerramentas = isAdminMaster || acessos.length > 1;
 
-  const isAdminOrGestor = currentUser?.role === 'Admin' || currentUser?.role === 'Gestor';
+  const isAdminOrGestor = ferramenta === 'marketing' && (currentUser?.role === 'Admin' || currentUser?.role === 'Gestor');
+  const navItems = NAV_POR_FERRAMENTA[ferramenta];
 
   return (
     <aside className={cn(
@@ -39,7 +45,20 @@ export function Sidebar({ isOpen, setIsOpen, isMobile }: { isOpen: boolean; setI
       </div>
 
       <nav className="flex-1 py-4 flex flex-col gap-1 px-3 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
+        {temVariasFerramentas && (
+          <Link
+            href="/"
+            title="Ferramentas"
+            className={cn(
+              "mb-2 flex items-center rounded-md text-sm font-medium transition-colors h-10 text-slate-400 hover:bg-slate-800 hover:text-white border border-slate-800",
+              isOpen ? "px-3 gap-3" : "justify-center"
+            )}
+          >
+            <LayoutGrid className={cn("shrink-0", isOpen ? "w-5 h-5" : "w-6 h-6")} />
+            {isOpen && <span className="truncate">Ferramentas</span>}
+          </Link>
+        )}
+        {navItems.map((item) => {
           const isActive = pathname === item.href;
           return (
             <Link

@@ -27,6 +27,7 @@ function FuturisticBackground() {
 function InviteContent() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
+  const conviteId = searchParams.get("c");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,7 +35,26 @@ function InviteContent() {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
-  const [inviteData, setInviteData] = useState<{name: string, role: string, type?: string, department: string} | null>(null);
+  const [inviteData, setInviteData] = useState<{name: string, role: string, type?: string, department: string, ferramentas?: string[]} | null>(null);
+  const [emailFixo, setEmailFixo] = useState(false);
+
+  // Convite novo: dados vêm do banco (criado pelo admin master / gestor do Comercial).
+  useEffect(() => {
+    if (!conviteId || !supabase) return;
+    (async () => {
+      const { data } = await supabase!.rpc("ver_convite", { p: conviteId });
+      const c = Array.isArray(data) ? data[0] : data;
+      if (!c) {
+        toast.error("Convite inválido, já utilizado ou expirado.");
+        return;
+      }
+      setInviteData({ name: c.nome, role: "Colaborador", department: "", ferramentas: c.ferramentas });
+      if (c.email) {
+        setEmail(c.email);
+        setEmailFixo(true);
+      }
+    })();
+  }, [conviteId]);
 
   useEffect(() => {
     if (token) {
@@ -63,7 +83,8 @@ function InviteContent() {
           nome: inviteData.name,
           cargo: inviteData.role,
           role: inviteData.type || 'Colaborador',
-          department: inviteData.department,
+          department: inviteData.department || null,
+          ...(conviteId ? { convite: conviteId } : {}),
         }
       }
     });
@@ -81,13 +102,23 @@ function InviteContent() {
         return;
       }
 
-      const { error: dbError } = await supabase.from('users').upsert([{
-        id: authData.user.id,
-        name: inviteData.name,
-        role: inviteData.type || 'Colaborador',
-        department: inviteData.department,
-        email: email
-      }], { onConflict: 'id' });
+      let dbError: { message: string } | null = null;
+      if (conviteId) {
+        // Convite novo: o banco cria o perfil e libera as ferramentas definidas no convite.
+        const { error } = await supabase.rpc('consumir_convite', { p: conviteId });
+        dbError = error;
+      } else {
+        const { error } = await supabase.from('users').upsert([{
+          id: authData.user.id,
+          name: inviteData.name,
+          role: inviteData.type || 'Colaborador',
+          department: inviteData.department || null,
+          email: email,
+        }], { onConflict: 'id' });
+        dbError = error;
+        // Fluxo antigo (link de colaborador do Marketing): libera o Marketing.
+        if (!error) await supabase.rpc('liberar_marketing_legado');
+      }
 
       if (dbError) {
         toast.error("Conta criada, mas erro ao salvar perfil: " + dbError.message);
@@ -131,9 +162,21 @@ function InviteContent() {
           <h1 className="text-2xl font-bold text-center leading-tight">Olá, {inviteData.name}</h1>
           <p className="text-sm text-blue-200/60 text-center mt-3 leading-relaxed">
             Você foi convidado para participar do <strong className="text-white">Genesis Hub</strong>.<br />
-            Sua função será <strong className="text-white">{inviteData.role}</strong> no setor{" "}
-            <strong className="text-white">{inviteData.department}</strong>.
-            {inviteData.type && <><br />Tipo de acesso: <strong className="text-white">{inviteData.type}</strong></>}
+            {inviteData.ferramentas ? (
+              <>
+                Você terá acesso a:{" "}
+                <strong className="text-white">
+                  {inviteData.ferramentas.map((f) => (f === "comercial" ? "Comercial Hub" : "Marketing Hub")).join(" e ")}
+                </strong>
+                .
+              </>
+            ) : (
+              <>
+                Sua função será <strong className="text-white">{inviteData.role}</strong> no setor{" "}
+                <strong className="text-white">{inviteData.department}</strong>.
+                {inviteData.type && <><br />Tipo de acesso: <strong className="text-white">{inviteData.type}</strong></>}
+              </>
+            )}
           </p>
           <p className="text-sm font-medium text-blue-100/80 text-center mt-4">
             Para aceitar o convite, crie sua conta com e-mail e senha abaixo.
@@ -151,6 +194,7 @@ function InviteContent() {
                 placeholder="seu@email.com"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
+                readOnly={emailFixo}
                 required
                 className="w-full bg-white dark:bg-slate-900/5 border border-white/10 rounded-lg pl-10 pr-3 py-2.5 text-sm text-white placeholder:text-blue-300/30 outline-none focus:border-blue-400/60 focus:bg-white/[0.07] transition-colors"
               />

@@ -16,6 +16,7 @@ import {
   quantidadeComprometida,
   EstAlocacao,
   EstEvento,
+  EstResponsavel,
   LinhaEvento,
 } from "@/lib/estoque";
 import { Plus, Trash2 } from "lucide-react";
@@ -152,7 +153,7 @@ export function ItemFormModal({
 
 /* ---------------- Evento (com várias linhas) ---------------- */
 
-type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel: string };
+type LinhaForm = { key: number; item_id: string; quantidade: string; responsavel: string; devolver_ate: string };
 
 export function EventoFormModal({
   open,
@@ -160,6 +161,7 @@ export function EventoFormModal({
   itens,
   alocacoes,
   users,
+  responsaveis,
   evento,
   itemInicial,
   onCriar,
@@ -170,6 +172,7 @@ export function EventoFormModal({
   itens: EstItem[];
   alocacoes: EstAlocacao[];
   users: User[];
+  responsaveis: EstResponsavel[];
   /** Se informado, apenas adiciona linhas a esse evento. */
   evento?: EstEvento | null;
   itemInicial?: string;
@@ -179,7 +182,7 @@ export function EventoFormModal({
   ) => Promise<string | null>;
   onAdicionar: (ev: EstEvento, linhas: LinhaEvento[]) => Promise<string | null>;
 }) {
-  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel: "" });
+  const novaLinha = (item_id = ""): LinhaForm => ({ key: Date.now() + Math.random(), item_id, quantidade: "1", responsavel: "", devolver_ate: "" });
 
   const [nome, setNome] = useState("");
   const [localEv, setLocalEv] = useState("");
@@ -223,8 +226,11 @@ export function EventoFormModal({
       if (!nomeResp) return toast.error("Informe o responsável de cada item.");
       // Se o nome bate com alguém do hub, vincula; senão fica só o nome digitado.
       const doHub = users.find((u) => u.name.trim().toLowerCase() === nomeResp.toLowerCase());
+      const devolverAte = l.devolver_ate || fim;
+      if (devolverAte < ini) return toast.error("A data de devolução não pode ser antes do início do evento.");
       out.push({
         item_id: l.item_id,
+        devolver_ate: devolverAte,
         quantidade: q,
         responsavel_id: doHub?.id ?? null,
         responsavel_nome: doHub?.name ?? nomeResp,
@@ -245,7 +251,7 @@ export function EventoFormModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{evento ? `Adicionar itens — ${evento.nome}` : "Novo evento"}</DialogTitle>
         </DialogHeader>
@@ -276,19 +282,19 @@ export function EventoFormModal({
           )}
 
           <datalist id="est-responsaveis">
-            {users
-              .filter((u) => u.active !== false)
-              .map((u) => (
-                <option key={u.id} value={u.name} />
-              ))}
+            {Array.from(
+              new Set([...responsaveis.map((r) => r.nome), ...users.filter((u) => u.active !== false).map((u) => u.name)])
+            ).map((n) => (
+              <option key={n} value={n} />
+            ))}
           </datalist>
           <div className="space-y-2">
-            <Label>Materiais do evento (responsável + item + quantidade)</Label>
+            <Label>Materiais do evento: responsável, item, quantidade e devolver até</Label>
             {linhas.map((l) => {
               const livre = l.item_id ? livreDoItem(l.item_id) : null;
               return (
                 <div key={l.key} className="space-y-1">
-                  <div className="grid grid-cols-[1fr_1fr_80px_auto] gap-2">
+                  <div className="grid grid-cols-[1fr_1fr_72px_140px_auto] gap-2">
                     <Input
                       list="est-responsaveis"
                       value={l.responsavel}
@@ -310,6 +316,13 @@ export function EventoFormModal({
                       min={1}
                       value={l.quantidade}
                       onChange={(e) => setLinha(l.key, { quantidade: e.target.value })}
+                    />
+                    <Input
+                      type="date"
+                      title="Devolver até"
+                      value={l.devolver_ate || fim}
+                      min={ini}
+                      onChange={(e) => setLinha(l.key, { devolver_ate: e.target.value })}
                     />
                     <Button
                       type="button"

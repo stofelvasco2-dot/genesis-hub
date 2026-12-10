@@ -43,17 +43,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ConfiguracoesEstoque } from "@/components/estoque/configuracoes";
 import { DetalheAlocacao } from "@/components/estoque/detalhe";
 import { CategoriasModal, DevolucaoModal, EventoFormModal, ItemFormModal, MovimentoModal } from "@/components/estoque/forms";
 import { cn } from "@/lib/utils";
 
-type Aba = "geral" | "agenda" | "itens" | "historico";
+type Aba = "geral" | "agenda" | "itens" | "historico" | "config";
 
 const ABAS: { id: Aba; label: string; icon: any }[] = [
   { id: "geral", label: "Visão geral", icon: Package },
   { id: "agenda", label: "Agenda", icon: CalendarDays },
   { id: "itens", label: "Itens", icon: Package },
   { id: "historico", label: "Histórico", icon: History },
+  { id: "config", label: "Configurações", icon: Package },
 ];
 
 const fmt = (d: string) => format(parseISO(d), "dd/MM/yyyy", { locale: ptBR });
@@ -61,8 +63,10 @@ const periodo = (a: EstAlocacao) =>
   a.data_inicio === a.data_fim ? fmt(a.data_inicio) : `${fmt(a.data_inicio)} → ${fmt(a.data_fim)}`;
 
 export default function EstoquePage() {
-  const { users, currentUser } = useStore();
+  const { users, currentUser, isAdminMaster, nivelEm } = useStore();
   const est = useEstoque(currentUser?.id);
+  // Admin master e Gestores do Comercial configuram responsáveis e convites.
+  const podeConfigurar = isAdminMaster || nivelEm("comercial") === "Gestor";
   // Todos os usuários podem excluir itens, eventos e reservas.
   const podeGerir = true;
 
@@ -160,7 +164,12 @@ export default function EstoquePage() {
           {a.evento}
           {a.local_evento && <div className="text-xs text-muted-foreground">{a.local_evento}</div>}
         </TableCell>
-        <TableCell className="whitespace-nowrap">{periodo(a)}</TableCell>
+        <TableCell className="whitespace-nowrap">
+          {periodo(a)}
+          {a.devolver_ate && a.devolver_ate !== a.data_fim && (
+            <div className="text-xs text-muted-foreground">Devolver até {fmt(a.devolver_ate)}</div>
+          )}
+        </TableCell>
         <TableCell>{a.responsavel_nome ?? "—"}</TableCell>
         <TableCell>
           <Badge variant="outline" className={STATUS_COLOR[a.status]}>
@@ -222,7 +231,7 @@ export default function EstoquePage() {
       )}
 
       <div className="flex gap-1 border-b">
-        {ABAS.map((t) => (
+        {ABAS.filter((t) => t.id !== "config" || podeConfigurar).map((t) => (
           <button
             key={t.id}
             onClick={() => setAba(t.id)}
@@ -514,6 +523,18 @@ export default function EstoquePage() {
         </div>
       )}
 
+      {/* ---------------- CONFIGURAÇÕES ---------------- */}
+      {aba === "config" && podeConfigurar && (
+        <ConfiguracoesEstoque
+          users={users}
+          userId={currentUser?.id}
+          responsaveis={est.responsaveis}
+          onAdd={est.adicionarResponsavel}
+          onRemove={est.removerResponsavel}
+          onCategorias={() => setCatModal(true)}
+        />
+      )}
+
       {/* ---------------- HISTÓRICO ---------------- */}
       {aba === "historico" && (
         <div className="border rounded-md bg-card">
@@ -581,6 +602,7 @@ export default function EstoquePage() {
         itens={est.itens}
         alocacoes={est.alocacoes}
         users={users}
+        responsaveis={est.responsaveis}
         evento={eventoModal.evento}
         itemInicial={eventoModal.itemId}
         onCriar={est.criarEvento}
