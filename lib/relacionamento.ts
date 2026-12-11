@@ -83,6 +83,9 @@ export function hojeISO() {
 /** Nome/valor padronizado: maiúsculo, sem espaços repetidos. */
 export const padronizar = (v: string) => v.replace(/\s+/g, " ").trim().toUpperCase();
 
+/** Para comparar nomes ignorando acento, maiúscula e espaço repetido. */
+export const semAcento = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
+
 export type DadosReativacao = Partial<Omit<RelReativacao, "id" | "created_at" | "mes_ref" | "data_ref">> & {
   associado: string;
 };
@@ -108,6 +111,7 @@ export function useRelacionamento(userId?: string) {
         .select("*")
         .order("data_ref", { ascending: false })
         .order("created_at", { ascending: false })
+        .order("id") // desempate: sem isso a paginação pode repetir ou pular linhas
         .range(de, de + 999);
       if (error) {
         falha =
@@ -247,8 +251,8 @@ export const CAMPO_PESSOA_LABEL: Record<CampoPessoa, string> = {
   consultor: "Consultor anterior",
 };
 
-/** Quantas reativações a linha representa (coluna REATIVOU; vazio conta como 1). */
-export const qtdReat = (r: RelReativacao) => Math.max(r.reativou ?? 1, 0);
+/** Quantas reativações a linha representa (coluna REATIVOU; vazio conta como 0, igual à soma da planilha). */
+export const qtdReat = (r: RelReativacao) => Math.max(r.reativou ?? 0, 0);
 
 export type Agrupado = { nome: string; qtd: number; linhas: number; valor: number };
 
@@ -269,7 +273,8 @@ export function resumoDe(lista: RelReativacao[]) {
   const linhas = lista.length;
   const qtd = lista.reduce((t, r) => t + qtdReat(r), 0);
   const valor = lista.reduce((t, r) => t + (r.promocional ?? 0), 0);
-  const comMens = lista.filter((r) => r.mensalidade != null && r.promocional != null);
+  // desconto só onde o valor promocional foi preenchido (zero costuma ser "não preenchido")
+  const comMens = lista.filter((r) => r.mensalidade != null && r.promocional != null && r.promocional > 0);
   const desconto = comMens.length ? comMens.reduce((t, r) => t + ((r.mensalidade ?? 0) - (r.promocional ?? 0)), 0) / comMens.length : 0;
   const pagos = lista.filter((r) => !!r.data_pgto).length;
   const facil = lista.filter((r) => r.dificuldade === "FÁCIL").length;

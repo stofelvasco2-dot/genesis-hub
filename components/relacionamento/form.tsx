@@ -68,6 +68,8 @@ function deLinha(r: RelReativacao): Record<string, string> {
     const v = (r as unknown as Record<string, unknown>)[k];
     o[k] = v == null ? "" : String(v);
   }
+  // linha sem data de reativação: usa a data de referência (não joga para hoje ao editar)
+  if (!o.data_reativacao) o.data_reativacao = r.data_ref;
   o.mensalidade = doNumero(r.mensalidade);
   o.promocional = doNumero(r.promocional);
   return o;

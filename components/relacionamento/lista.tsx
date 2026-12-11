@@ -5,7 +5,7 @@ import { Pencil, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DadosReativacao, GrupoOpcao, NOMES_MES, RelReativacao, brl } from "@/lib/relacionamento";
+import { DadosReativacao, GrupoOpcao, NOMES_MES, RelReativacao, brl, semAcento } from "@/lib/relacionamento";
 import { FormReativacao, ModalSimples } from "./form";
 
 const fmtData = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}` : "–");
@@ -41,13 +41,13 @@ export function ListaReativacoes({
   const colabs = useMemo(() => [...opcoesDo("acompanhamento")].sort(), [opcoesDo]);
 
   const filtradas = useMemo(() => {
-    const b = busca.trim().toUpperCase().replace(/[^A-Z0-9 ]/g, "");
+    const b = semAcento(busca).replace(/[^A-Z0-9 ]/g, "");
     return reativacoes.filter(
       (r) =>
         (!mes || r.mes_ref.startsWith(mes)) &&
         (!colab || r.acompanhamento === colab) &&
-        (!soMeus || r.acompanhamento === meuNome) &&
-        (!b || r.associado.includes(b) || (r.placa ?? "").includes(b))
+        (!soMeus || (!!meuNome && !!r.acompanhamento && semAcento(r.acompanhamento) === semAcento(meuNome))) &&
+        (!b || semAcento(r.associado).includes(b) || (r.placa ?? "").includes(b))
     );
   }, [reativacoes, busca, mes, colab, soMeus, meuNome]);
 
