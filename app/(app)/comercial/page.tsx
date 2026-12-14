@@ -54,6 +54,7 @@ import {
   EditarAlocacaoModal,
   EditarEventoModal,
   DevolucaoModal,
+  RetiradaModal,
   EventoFormModal,
   ItemFormModal,
   MovimentoModal,
@@ -116,6 +117,23 @@ function EstoqueConteudo() {
   const [editandoEv, setEditandoEv] = useState<EstEvento | null>(null);
   const [editando, setEditando] = useState<EstAlocacao | null>(null);
   const [defItem, setDefItem] = useState<EstItem | null>(null);
+  const [retirando, setRetirando] = useState<EstAlocacao | null>(null);
+
+  /** Códigos livres de um item (no estoque, sem defeito, sem baixa). */
+  const codigosLivres = (itemId: string) =>
+    est.unidades.filter(
+      (u) =>
+        u.item_id === itemId &&
+        !u.baixada &&
+        !est.alocUnidades.some(
+          (au) => au.unidade_id === u.id && au.resultado === null && est.alocacoes.find((a) => a.id === au.alocacao_id)?.status === "retirado"
+        ) &&
+        !est.defeitos.some((d) => d.unidade_id === u.id && d.status === "em_defeito")
+    );
+  const codigosPendentes = (alocId: string) =>
+    est.alocUnidades
+      .filter((au) => au.alocacao_id === alocId && au.resultado === null)
+      .map((au) => ({ id: au.unidade_id, codigo: est.unidades.find((u) => u.id === au.unidade_id)?.codigo ?? "?" }));
   const [decidir, setDecidir] = useState<EstDefeito | null>(null);
   const [histView, setHistView] = useState<"linha" | "item" | "evento">("linha");
   const [histBusca, setHistBusca] = useState("");
@@ -183,7 +201,15 @@ function EstoqueConteudo() {
       <div className="flex flex-wrap gap-1.5 justify-end">
         {a.status === "reservado" && (
           <>
-            <Button size="sm" variant="outline" onClick={() => acao(est.retirar(a), "Retirada registrada.")}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                item?.modo_codigo === "individual" && item.tipo === "duravel" && codigosLivres(item.id).length > 0
+                  ? setRetirando(a)
+                  : acao(est.retirar(a), "Retirada registrada.")
+              }
+            >
               Retirar
             </Button>
             <Button size="sm" variant="ghost" onClick={() => window.confirm("Cancelar esta reserva?") && acao(est.cancelarReserva(a), "Reserva cancelada.")}>
@@ -818,6 +844,7 @@ function EstoqueConteudo() {
         item={itemModal.item}
         categorias={categorias}
         onGerenciarCategorias={() => setCatModal(true)}
+        unidades={est.unidades}
         onSave={est.salvarItem}
       />
       <EventoFormModal
@@ -867,11 +894,27 @@ function EstoqueConteudo() {
         onOpenChange={(o) => !o && setDevolver(null)}
         titulo={devolver ? `${itemById.get(devolver.item_id)?.nome ?? "Item"} × ${devolver.quantidade} — ${devolver.evento}` : ""}
         saldo={devolver ? (est.saldos.get(devolver.id) ?? devolver.quantidade) : 0}
-        onConfirm={(ok, def, ext, nota) => est.devolver(devolver!, ok, def, ext, nota)}
+        codigosPendentes={devolver ? codigosPendentes(devolver.id) : []}
+        onConfirm={(ok, def, ext, nota, porCodigo) => est.devolver(devolver!, ok, def, ext, nota, porCodigo)}
+      />
+      <RetiradaModal
+        open={!!retirando}
+        onOpenChange={(o) => !o && setRetirando(null)}
+        titulo={retirando ? `${itemById.get(retirando.item_id)?.nome ?? "Item"} × ${retirando.quantidade} — ${retirando.evento}` : ""}
+        quantidade={retirando?.quantidade ?? 0}
+        disponiveis={retirando ? codigosLivres(retirando.item_id).map((u) => ({ id: u.id, codigo: u.codigo })) : []}
+        onConfirm={(ids) => est.retirar(retirando!, ids)}
       />
       <EditarEventoModal evento={editandoEv} onClose={() => setEditandoEv(null)} onSave={est.editarEvento} />
       <EditarAlocacaoModal alocacao={editando} solicitantes={est.solicitantes} onClose={() => setEditando(null)} onSave={est.editarAlocacao} />
-      <DefeitoModal open={!!defItem} onOpenChange={(o) => !o && setDefItem(null)} item={defItem} onSave={est.registrarDefeito} />
+      <DefeitoModal
+        open={!!defItem}
+        onOpenChange={(o) => !o && setDefItem(null)}
+        item={defItem}
+        onSave={est.registrarDefeito}
+        codigosLivres={defItem ? codigosLivres(defItem.id).map((u) => ({ id: u.id, codigo: u.codigo })) : []}
+        onSaveCodigo={est.defeitoUnidade}
+      />
       <DecidirDefeitoModal
         defeito={decidir}
         itemNome={itemById.get(decidir?.item_id ?? "")?.nome ?? ""}
@@ -886,6 +929,8 @@ function EstoqueConteudo() {
         alocacoes={est.alocacoes}
         defeitos={est.defeitos}
         saldos={est.saldos}
+        unidades={est.unidades}
+        alocUnidades={est.alocUnidades}
         users={users}
         filtroSolicitante={histItem?.solic}
         onClose={() => setHistItem(null)}

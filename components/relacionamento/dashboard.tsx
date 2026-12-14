@@ -15,7 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowDownRight, ArrowUpRight, BadgePercent, CalendarRange, CheckCircle2, Minus, Repeat, Users, Wallet } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, BadgePercent, CalendarRange, CheckCircle2, Minus, Users, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   CAMPO_PESSOA_LABEL,
@@ -23,6 +23,7 @@ import {
   NOMES_MES,
   RelReativacao,
   agrupar,
+  ehPropria,
   brl,
   brlCurto,
   hojeISO,
@@ -132,15 +133,20 @@ export function Dashboard({ reativacoes, colaboradores, somenteMeu }: { reativac
   const [campo, setCampo] = useState<CampoPessoa>("novo_consultor");
   const [busca, setBusca] = useState("");
 
-  const doPeriodo = useMemo(() => reativacoes.filter((r) => r.data_ref >= de && r.data_ref <= ate), [reativacoes, de, ate]);
+  // Contando por colaborador (ou na visão "meu desempenho"): só vale quando a pessoa é acompanhamento E novo consultor
+  const soPropria = campo === "acompanhamento" || !!somenteMeu;
+  const doPeriodo = useMemo(
+    () => reativacoes.filter((r) => r.data_ref >= de && r.data_ref <= ate && (!soPropria || ehPropria(r))),
+    [reativacoes, de, ate, soPropria]
+  );
   const base = useMemo(() => {
     const b = busca.trim().toUpperCase();
     return b ? doPeriodo.filter((r) => ((r[campo] as string) || "").includes(b)) : doPeriodo;
   }, [doPeriodo, busca, campo]);
   const ant = useMemo(() => {
     const p = periodoAnterior(de, ate);
-    return resumoDe(reativacoes.filter((r) => r.data_ref >= p.de && r.data_ref <= p.ate));
-  }, [reativacoes, de, ate]);
+    return resumoDe(reativacoes.filter((r) => r.data_ref >= p.de && r.data_ref <= p.ate && (!soPropria || ehPropria(r))));
+  }, [reativacoes, de, ate, soPropria]);
 
   const r = useMemo(() => resumoDe(base), [base]);
   const baseP = useMemo(
@@ -246,12 +252,17 @@ export function Dashboard({ reativacoes, colaboradores, somenteMeu }: { reativac
         </div>
       </div>
 
+      {soPropria && (
+        <p className="rounded-md border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-xs text-muted-foreground">
+          Contando só as reativações próprias: aquelas em que a pessoa é o <b>acompanhamento e também o novo consultor</b>. Quando ela apenas acompanha o associado de outro consultor, não entra na conta.
+        </p>
+      )}
+
       {/* KPIs */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi titulo="Reativações (soma da coluna Reativou)" valor={String(r.qtd)} icon={Users} cor="bg-blue-600/10 text-blue-600" rodape={<span className="flex flex-col gap-0.5"><span className="text-xs text-muted-foreground">{r.linhas} linhas / associados no período</span>{!busca && <Delta atual={r.qtd} antes={ant.qtd} />}</span>} />
         <Kpi titulo="Valor promocional" valor={brl(r.valor)} icon={Wallet} cor="bg-emerald-600/10 text-emerald-600" rodape={busca ? <span className="text-xs text-muted-foreground">soma das mensalidades</span> : <Delta atual={r.valor} antes={ant.valor} />} />
         <Kpi titulo="Ticket médio" valor={brl(r.ticket)} icon={BadgePercent} cor="bg-violet-600/10 text-violet-600" rodape={<span className="text-xs text-muted-foreground">por linha (associado)</span>} />
-        <Kpi titulo="Desconto médio" valor={brl(Math.max(r.desconto, 0))} icon={Repeat} cor="bg-amber-500/10 text-amber-600" rodape={<span className="text-xs text-muted-foreground">mensalidade − promocional</span>} />
         <Kpi titulo="Pagamento confirmado" valor={`${r.pctPago.toFixed(0)}%`} icon={CheckCircle2} cor="bg-teal-600/10 text-teal-600" rodape={<span className="text-xs text-muted-foreground">com data de pagamento</span>} />
       </div>
 

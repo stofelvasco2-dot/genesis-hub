@@ -17,6 +17,8 @@ import {
   EstAlocacao,
   EstEvento,
   EstDefeito,
+  EstUnidade,
+  ModoCodigo,
   EstSolicitante,
   LinhaEvento,
   defeitoAtivo,
@@ -35,13 +37,16 @@ export function ItemFormModal({
   categorias,
   onGerenciarCategorias,
   onSave,
+  unidades = [],
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   item?: EstItem | null;
+  /** Códigos já cadastrados (todos os itens); usa só os deste item. */
+  unidades?: EstUnidade[];
   categorias: string[];
   onGerenciarCategorias: () => void;
-  onSave: (dados: Partial<EstItem> & { nome: string }, id?: string) => Promise<string | null>;
+  onSave: (dados: Partial<EstItem> & { nome: string; codigos?: string[] }, id?: string) => Promise<string | null>;
 }) {
   const [nome, setNome] = useState("");
   const [categoria, setCategoria] = useState("");
@@ -50,10 +55,18 @@ export function ItemFormModal({
   const [min, setMin] = useState("0");
   const [local, setLocal] = useState("");
   const [desc, setDesc] = useState("");
+  const [modo, setModo] = useState<ModoCodigo>("nenhum");
+  const [codUnico, setCodUnico] = useState("");
+  const [codLista, setCodLista] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setModo(item?.modo_codigo ?? "nenhum");
+    setCodUnico(item?.codigo_unico ?? "");
+    setCodLista(
+      item ? unidades.filter((u) => u.item_id === item.id && !u.baixada).map((u) => u.codigo).join("\n") : ""
+    );
     setNome(item?.nome ?? "");
     setCategoria(item?.categoria ?? categorias[0] ?? "Outros");
     setTipo(item?.tipo ?? "duravel");
@@ -61,15 +74,36 @@ export function ItemFormModal({
     setMin(String(item?.estoque_minimo ?? 0));
     setLocal(item?.local_armazenamento ?? "");
     setDesc(item?.descricao ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item]);
+
+  const codigosLista = Array.from(
+    new Set(
+      codLista
+        .split(/[\n,;]+/)
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean)
+    )
+  );
+  const qtdNum = Math.max(parseInt(qtd) || 0, 0);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!nome.trim()) return toast.error("Informe o nome do item.");
     if (!categoria.trim()) return toast.error("Informe a categoria.");
+    const modoFinal: ModoCodigo = tipo === "consumivel" ? "nenhum" : modo;
+    if (modoFinal === "unico" && !codUnico.trim()) return toast.error("Informe o código que está na etiqueta.");
+    if (modoFinal === "individual") {
+      if (codigosLista.length === 0) return toast.error("Digite os códigos das unidades (um por linha).");
+      if (codigosLista.length > qtdNum)
+        return toast.error(`Você digitou ${codigosLista.length} códigos, mas a quantidade é ${qtdNum}.`);
+    }
     setSaving(true);
     const err = await onSave(
       {
+        modo_codigo: modoFinal,
+        codigo_unico: modoFinal === "unico" ? codUnico.trim().toUpperCase() : null,
+        codigos: modoFinal === "individual" ? codigosLista : [],
         nome: nome.trim(),
         categoria: categoria.trim(),
         tipo,
@@ -131,6 +165,34 @@ export function ItemFormModal({
               <Input type="number" min={0} value={min} onChange={(e) => setMin(e.target.value)} />
             </div>
           </div>
+          {tipo === "duravel" && (
+            <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+              <div className="space-y-1.5">
+                <Label>Código na etiqueta</Label>
+                <select className={selectCls} value={modo} onChange={(e) => setModo(e.target.value as ModoCodigo)}>
+                  <option value="nenhum">Não tem código</option>
+                  <option value="unico">Sim, o mesmo código em todas as unidades</option>
+                  <option value="individual">Sim, cada unidade tem o seu código</option>
+                </select>
+              </div>
+              {modo === "unico" && (
+                <Input value={codUnico} onChange={(e) => setCodUnico(e.target.value)} placeholder="Código que está na etiqueta" />
+              )}
+              {modo === "individual" && (
+                <div className="space-y-1">
+                  <Textarea
+                    value={codLista}
+                    onChange={(e) => setCodLista(e.target.value)}
+                    rows={4}
+                    placeholder={"Um código por linha\nEx.:\nTD-001\nTD-002"}
+                  />
+                  <p className={`text-[11px] ${codigosLista.length > qtdNum ? "text-red-500" : "text-muted-foreground"}`}>
+                    {codigosLista.length} de {qtdNum} un. com código. Unidades sem código continuam valendo (controle só por quantidade).
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label>Local de armazenamento</Label>
             <Input value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Ex.: Sala de eventos, prateleira 2" />
@@ -600,11 +662,14 @@ export function CategoriasModal({
 
 /* ---------------- Devolução em etapas ---------------- */
 
+type ResultadoCodigo = "ok" | "defeito" | "extraviado" | "pendente";
+
 export function DevolucaoModal({
   open,
   onOpenChange,
   titulo,
   saldo,
+  codigosPendentes = [],
   onConfirm,
 }: {
   open: boolean;
@@ -612,35 +677,57 @@ export function DevolucaoModal({
   titulo: string;
   /** Quanto ainda falta devolver. */
   saldo: number;
-  onConfirm: (devolvida: number, defeito: number, extraviada: number, obs: string) => Promise<string | null>;
+  /** Códigos desta retirada que ainda não voltaram. */
+  codigosPendentes?: { id: string; codigo: string }[];
+  onConfirm: (
+    devolvida: number,
+    defeito: number,
+    extraviada: number,
+    obs: string,
+    porCodigo?: { unidade: string; resultado: "ok" | "defeito" | "extraviado" }[]
+  ) => Promise<string | null>;
 }) {
   const [ok, setOk] = useState("0");
   const [defeito, setDefeito] = useState("0");
   const [extraviada, setExtraviada] = useState("0");
   const [nota, setNota] = useState("");
   const [saving, setSaving] = useState(false);
+  const [porCod, setPorCod] = useState<Record<string, ResultadoCodigo>>({});
+
+  // unidades da retirada que não têm código (o resto do saldo)
+  const semCodigo = Math.max(saldo - codigosPendentes.length, 0);
 
   useEffect(() => {
     if (open) {
-      setOk(String(saldo));
+      setOk(String(semCodigo));
       setDefeito("0");
       setExtraviada("0");
       setNota("");
+      setPorCod(Object.fromEntries(codigosPendentes.map((c) => [c.id, "ok" as ResultadoCodigo])));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const n = (s: string) => Math.max(parseInt(s) || 0, 0);
-  const total = n(ok) + n(defeito) + n(extraviada);
+  const contaCod = (r: ResultadoCodigo) => codigosPendentes.filter((c) => (porCod[c.id] ?? "pendente") === r).length;
+  const totalOk = n(ok) + contaCod("ok");
+  const totalDef = n(defeito) + contaCod("defeito");
+  const totalExt = n(extraviada) + contaCod("extraviado");
+  const total = totalOk + totalDef + totalExt;
   const restara = saldo - total;
-  const problema = n(defeito) + n(extraviada) > 0;
+  const problema = totalDef + totalExt > 0;
 
   async function confirmar() {
     if (total <= 0) return toast.error("Informe pelo menos uma unidade.");
     if (total > saldo) return toast.error(`Faltam só ${saldo} un. para devolver.`);
     if (problema && !nota.trim()) return toast.error("Descreva o que aconteceu com as unidades com defeito ou extraviadas.");
     setSaving(true);
-    const err = await onConfirm(n(ok), n(defeito), n(extraviada), nota.trim());
+    if (n(ok) + n(defeito) + n(extraviada) > semCodigo)
+      return toast.error(`Sem código, só ${semCodigo} un. podem ser informadas por quantidade.`);
+    const lista = codigosPendentes
+      .filter((c) => (porCod[c.id] ?? "pendente") !== "pendente")
+      .map((c) => ({ unidade: c.id, resultado: porCod[c.id] as "ok" | "defeito" | "extraviado" }));
+    const err = await onConfirm(totalOk, totalDef, totalExt, nota.trim(), lista);
     setSaving(false);
     if (err) return toast.error(err);
     toast.success(restara > 0 ? `Devolução parcial registrada (faltam ${restara}).` : "Devolução registrada.");
@@ -664,11 +751,38 @@ export function DevolucaoModal({
         <p className="text-sm text-muted-foreground">
           {titulo} — faltam <strong>{saldo}</strong> un. para voltar.
         </p>
-        <div className="grid grid-cols-3 gap-3">
-          {campo("Voltaram OK", ok, setOk)}
-          {campo("Com defeito", defeito, setDefeito, "Ficam em Defeitos")}
-          {campo("Extraviadas", extraviada, setExtraviada, "Baixam do estoque")}
-        </div>
+        {codigosPendentes.length > 0 && (
+          <div className="space-y-1.5">
+            <Label>O que aconteceu com cada código?</Label>
+            <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
+              {codigosPendentes.map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-sm">{c.codigo}</span>
+                  <select
+                    className={selectCls + " !w-44"}
+                    value={porCod[c.id] ?? "pendente"}
+                    onChange={(e) => setPorCod((s) => ({ ...s, [c.id]: e.target.value as ResultadoCodigo }))}
+                  >
+                    <option value="ok">Voltou OK</option>
+                    <option value="defeito">Com defeito</option>
+                    <option value="extraviado">Extraviado</option>
+                    <option value="pendente">Ainda não voltou</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {semCodigo > 0 && (
+          <>
+            {codigosPendentes.length > 0 && <p className="text-xs text-muted-foreground">Outras {semCodigo} un. sem código:</p>}
+            <div className="grid grid-cols-3 gap-3">
+              {campo("Voltaram OK", ok, setOk)}
+              {campo("Com defeito", defeito, setDefeito, "Ficam em Defeitos")}
+              {campo("Extraviadas", extraviada, setExtraviada, "Baixam do estoque")}
+            </div>
+          </>
+        )}
         {restara > 0 && total > 0 && (
           <p className="text-xs text-amber-600 dark:text-amber-400">
             Devolução parcial: {restara} un. continuam com o solicitante e a reserva segue aberta.
@@ -696,6 +810,85 @@ export function DevolucaoModal({
   );
 }
 
+/* ---------------- Retirada: marcar os códigos que saem ---------------- */
+
+export function RetiradaModal({
+  open,
+  onOpenChange,
+  titulo,
+  quantidade,
+  disponiveis,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  titulo: string;
+  quantidade: number;
+  /** Códigos que podem sair agora (no estoque, sem defeito). */
+  disponiveis: { id: string; codigo: string }[];
+  onConfirm: (unidades: string[]) => Promise<string | null>;
+}) {
+  const [sel, setSel] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const meta = Math.min(quantidade, disponiveis.length);
+
+  useEffect(() => {
+    if (open) setSel(disponiveis.slice(0, meta).map((d) => d.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  async function confirmar() {
+    if (sel.length !== meta) return toast.error(`Marque ${meta} código(s) — o mesmo número de unidades que saem.`);
+    setSaving(true);
+    const err = await onConfirm(sel);
+    setSaving(false);
+    if (err) return toast.error(err);
+    toast.success("Retirada registrada.");
+    onOpenChange(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Registrar retirada</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          {titulo} — marque os códigos das <strong>{quantidade}</strong> un. que estão saindo.
+        </p>
+        {disponiveis.length < quantidade && (
+          <p className="text-xs text-amber-600 dark:text-amber-400">
+            Só {disponiveis.length} códigos estão livres; as demais unidades saem sem código.
+          </p>
+        )}
+        <div className="grid max-h-64 grid-cols-2 gap-1 overflow-y-auto rounded-md border p-2">
+          {disponiveis.map((d) => (
+            <label key={d.id} className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={sel.includes(d.id)}
+                onChange={(e) => setSel((s) => (e.target.checked ? [...s, d.id] : s.filter((x) => x !== d.id)))}
+              />
+              <span className="font-mono">{d.codigo}</span>
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {sel.length} de {meta} marcados
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancelar
+          </Button>
+          <Button type="button" disabled={saving} onClick={confirmar}>
+            Confirmar retirada
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /* ---------------- Registrar defeito direto do catálogo ---------------- */
 
 export function DefeitoModal({
@@ -703,20 +896,28 @@ export function DefeitoModal({
   onOpenChange,
   item,
   onSave,
+  codigosLivres = [],
+  onSaveCodigo,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   item: EstItem | null;
   onSave: (itemId: string, qtd: number, desc: string) => Promise<string | null>;
+  /** Códigos deste item que estão no estoque (itens com código por unidade). */
+  codigosLivres?: { id: string; codigo: string }[];
+  onSaveCodigo?: (unidadeId: string, desc: string) => Promise<string | null>;
 }) {
   const [qtd, setQtd] = useState("1");
   const [desc, setDesc] = useState("");
+  const [codigo, setCodigo] = useState("");
   const [saving, setSaving] = useState(false);
+  const porCodigo = item?.modo_codigo === "individual" && codigosLivres.length > 0 && !!onSaveCodigo;
 
   useEffect(() => {
     if (open) {
       setQtd("1");
       setDesc("");
+      setCodigo("");
     }
   }, [open]);
 
@@ -724,10 +925,10 @@ export function DefeitoModal({
     e.preventDefault();
     if (!item) return;
     const q = parseInt(qtd) || 0;
-    if (q <= 0) return toast.error("Quantidade inválida.");
+    if (!codigo && q <= 0) return toast.error("Quantidade inválida.");
     if (!desc.trim()) return toast.error("Descreva o defeito.");
     setSaving(true);
-    const err = await onSave(item.id, q, desc.trim());
+    const err = codigo && onSaveCodigo ? await onSaveCodigo(codigo, desc.trim()) : await onSave(item.id, q, desc.trim());
     setSaving(false);
     if (err) return toast.error(err);
     toast.success("Defeito registrado.");
@@ -741,10 +942,25 @@ export function DefeitoModal({
           <DialogTitle>Registrar defeito — {item?.nome}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label>Quantas unidades</Label>
-            <Input type="number" min={1} value={qtd} onChange={(e) => setQtd(e.target.value)} />
-          </div>
+          {porCodigo && (
+            <div className="space-y-1.5">
+              <Label>Qual código?</Label>
+              <select className={selectCls} value={codigo} onChange={(e) => setCodigo(e.target.value)}>
+                <option value="">Sem código / por quantidade</option>
+                {codigosLivres.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.codigo}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {!codigo && (
+            <div className="space-y-1.5">
+              <Label>Quantas unidades</Label>
+              <Input type="number" min={1} value={qtd} onChange={(e) => setQtd(e.target.value)} />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label>O que aconteceu?</Label>
             <Textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} />

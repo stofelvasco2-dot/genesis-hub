@@ -251,6 +251,13 @@ export const CAMPO_PESSOA_LABEL: Record<CampoPessoa, string> = {
   consultor: "Consultor anterior",
 };
 
+/**
+ * Reativação "própria" da colaboradora: ela é o acompanhamento E o novo consultor.
+ * Quando só acompanha o associado de outro consultor, não conta para ela.
+ */
+export const ehPropria = (r: RelReativacao) =>
+  !!r.acompanhamento && !!r.novo_consultor && semAcento(r.acompanhamento) === semAcento(r.novo_consultor);
+
 /** Quantas reativações a linha representa (coluna REATIVOU; vazio conta como 0, igual à soma da planilha). */
 export const qtdReat = (r: RelReativacao) => Math.max(r.reativou ?? 0, 0);
 

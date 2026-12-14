@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { CalendarDays, MapPin, Package, User as UserIcon, Hash, StickyNote } from "lucide-react";
@@ -12,6 +12,8 @@ import {
   ChipHist,
   EstDefeito,
   EstDevolucao,
+  EstUnidade,
+  EstAlocUnidade,
   EstEvento,
   EstItem,
   EstMov,
@@ -270,6 +272,8 @@ export function HistoricoItemModal({
   alocacoes,
   defeitos,
   saldos,
+  unidades = [],
+  alocUnidades = [],
   users,
   filtroSolicitante,
   onClose,
@@ -280,12 +284,30 @@ export function HistoricoItemModal({
   alocacoes: EstAlocacao[];
   defeitos: EstDefeito[];
   saldos: Map<string, number>;
+  unidades?: EstUnidade[];
+  alocUnidades?: EstAlocUnidade[];
   users: User[];
   /** Se informado, mostra só o que envolve esse solicitante. */
   filtroSolicitante?: string | null;
   onClose: () => void;
 }) {
+  const [codigoSel, setCodigoSel] = useState("");
+  useEffect(() => setCodigoSel(""), [item?.id]);
   const alocsItem = item ? alocacoes.filter((a) => a.item_id === item.id) : [];
+  const unidItem = item ? unidades.filter((u) => u.item_id === item.id) : [];
+  /** Onde cada código está agora. */
+  const situacaoCodigo = (u: EstUnidade): string => {
+    if (u.baixada) return u.motivo_baixa ?? "Baixado";
+    if (defeitos.some((d) => d.unidade_id === u.id && d.status === "em_defeito")) return "Em defeito";
+    const fora = alocUnidades.find(
+      (au) => au.unidade_id === u.id && au.resultado === null && alocsItem.find((a) => a.id === au.alocacao_id)?.status === "retirado"
+    );
+    if (fora) {
+      const a = alocsItem.find((x) => x.id === fora.alocacao_id);
+      return `Retirado${a ? ` — ${a.responsavel_nome ?? "?"} (${a.evento})` : ""}`;
+    }
+    return "No estoque";
+  };
   const idsItem = new Set(alocsItem.map((a) => a.id));
   const devItem = devolucoes.filter((d) => idsItem.has(d.alocacao_id));
   const lista = item
@@ -293,7 +315,9 @@ export function HistoricoItemModal({
         movs.filter((m) => m.item_id === item.id),
         devItem,
         alocsItem
-      ).filter((e) => !filtroSolicitante || e.solicitante === filtroSolicitante)
+      )
+        .filter((e) => !filtroSolicitante || e.solicitante === filtroSolicitante)
+        .filter((e) => !codigoSel || e.codigos.includes(codigoSel))
     : [];
 
   const comSolicitantes = alocsItem.filter((a) => a.status === "retirado").reduce((t, a) => t + (saldos.get(a.id) ?? 0), 0);
@@ -331,6 +355,46 @@ export function HistoricoItemModal({
                 <div className={cn("mt-1 text-xl font-bold", c.c)}>{c.v}</div>
               </div>
             ))}
+          </div>
+        )}
+        {item?.modo_codigo === "unico" && item.codigo_unico && (
+          <p className="text-sm">
+            Código na etiqueta (igual em todas as unidades): <span className="font-mono font-semibold">{item.codigo_unico}</span>
+          </p>
+        )}
+        {unidItem.length > 0 && (
+          <div className="space-y-2 rounded-lg border p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">Filtrar por código</span>
+              <select
+                className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                value={codigoSel}
+                onChange={(e) => setCodigoSel(e.target.value)}
+              >
+                <option value="">Todos os códigos</option>
+                {unidItem.map((u) => (
+                  <option key={u.id} value={u.codigo}>
+                    {u.codigo}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid max-h-40 gap-1 overflow-y-auto sm:grid-cols-2">
+              {unidItem.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => setCodigoSel(u.codigo === codigoSel ? "" : u.codigo)}
+                  className={cn(
+                    "flex items-center justify-between gap-2 rounded border px-2 py-1 text-left text-xs hover:bg-muted/50",
+                    u.codigo === codigoSel && "border-primary bg-primary/5"
+                  )}
+                >
+                  <span className="font-mono font-semibold">{u.codigo}</span>
+                  <span className="truncate text-muted-foreground">{situacaoCodigo(u)}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         <ol className="relative ml-2 space-y-5 border-l pl-5">

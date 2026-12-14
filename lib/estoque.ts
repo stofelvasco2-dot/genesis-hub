@@ -19,9 +19,13 @@ export type TipoMov =
   | "descarte"
   | "edicao";
 
+export type ModoCodigo = "nenhum" | "unico" | "individual";
+
 export type EstItem = {
   id: string;
   nome: string;
+  modo_codigo?: ModoCodigo;
+  codigo_unico?: string | null;
   categoria: string;
   tipo: TipoItem;
   quantidade_total: number;
@@ -31,6 +35,25 @@ export type EstItem = {
   ativo: boolean;
   arquivado_em: string | null;
   created_at: string;
+};
+
+/** Uma unidade com código de etiqueta (só itens com modo "individual"). */
+export type EstUnidade = {
+  id: string;
+  item_id: string;
+  codigo: string;
+  baixada: boolean;
+  baixada_em: string | null;
+  motivo_baixa: string | null;
+  created_at: string;
+};
+
+/** Liga um código a uma retirada; resultado null = ainda não voltou. */
+export type EstAlocUnidade = {
+  alocacao_id: string;
+  unidade_id: string;
+  resultado: "ok" | "defeito" | "extraviado" | null;
+  devolvida_em: string | null;
 };
 
 export type EstSolicitante = {
@@ -50,10 +73,12 @@ export type EstDevolucao = {
   obs: string | null;
   registrado_por: string | null;
   created_at: string;
+  codigos?: { ok?: string[]; defeito?: string[]; extraviado?: string[] } | null;
 };
 
 export type EstDefeito = {
   id: string;
+  unidade_id?: string | null;
   item_id: string;
   alocacao_id: string | null;
   solicitante_id: string | null;
@@ -290,6 +315,8 @@ export type EntradaHist = {
   obs: string | null;
   por: string | null;
   itemId: string;
+  /** Códigos de etiqueta envolvidos (para filtrar o histórico por código). */
+  codigos: string[];
 };
 
 const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
@@ -307,9 +334,10 @@ export function montarHistorico(movs: EstMov[], devolucoes: EstDevolucao[], aloc
     const a = aloc.get(d.alocacao_id);
     if (!a) continue;
     const chips: ChipHist[] = [];
-    if (d.quantidade_devolvida > 0) chips.push({ txt: plural(d.quantidade_devolvida, "voltou OK", "voltaram OK"), tom: "ok" });
-    if (d.quantidade_defeito > 0) chips.push({ txt: plural(d.quantidade_defeito, "com defeito", "com defeito"), tom: "bad" });
-    if (d.quantidade_extraviada > 0) chips.push({ txt: plural(d.quantidade_extraviada, "extraviado", "extraviados"), tom: "bad" });
+    const cj = (l?: string[]) => (l && l.length ? ` (${l.join(", ")})` : "");
+    if (d.quantidade_devolvida > 0) chips.push({ txt: plural(d.quantidade_devolvida, "voltou OK", "voltaram OK") + cj(d.codigos?.ok), tom: "ok" });
+    if (d.quantidade_defeito > 0) chips.push({ txt: plural(d.quantidade_defeito, "com defeito", "com defeito") + cj(d.codigos?.defeito), tom: "bad" });
+    if (d.quantidade_extraviada > 0) chips.push({ txt: plural(d.quantidade_extraviada, "extraviado", "extraviados") + cj(d.codigos?.extraviado), tom: "bad" });
     out.push({
       id: "d-" + d.id,
       quando: d.created_at,
@@ -321,6 +349,7 @@ export function montarHistorico(movs: EstMov[], devolucoes: EstDevolucao[], aloc
       obs: d.obs,
       por: d.registrado_por,
       itemId: a.item_id,
+      codigos: [...(d.codigos?.ok ?? []), ...(d.codigos?.defeito ?? []), ...(d.codigos?.extraviado ?? [])],
     });
   }
 
@@ -339,6 +368,10 @@ export function montarHistorico(movs: EstMov[], devolucoes: EstDevolucao[], aloc
           : "info";
       chips.push({ txt: `${sinal}${q} un.`, tom });
     }
+    const cods = ((m.detalhes as { codigos?: string[] } | null)?.codigos ?? []) as string[];
+    const cu = (m.detalhes as { codigo_unico?: string | null } | null)?.codigo_unico;
+    if (cods.length) chips.push({ txt: `Código${cods.length > 1 ? "s" : ""}: ${cods.join(", ")}`, tom: "info" });
+    else if (cu) chips.push({ txt: `Código: ${cu}`, tom: "info" });
     out.push({
       id: "m-" + m.id,
       quando: m.created_at,
@@ -350,6 +383,7 @@ export function montarHistorico(movs: EstMov[], devolucoes: EstDevolucao[], aloc
       obs: m.tipo === "retirada" ? null : m.motivo,
       por: m.user_id,
       itemId: m.item_id,
+      codigos: cods.length ? cods : cu ? [cu] : [],
     });
   }
 
@@ -365,6 +399,8 @@ export function useEstoque(userId?: string) {
   const [solicitantes, setSolicitantes] = useState<EstSolicitante[]>([]);
   const [devolucoes, setDevolucoes] = useState<EstDevolucao[]>([]);
   const [defeitos, setDefeitos] = useState<EstDefeito[]>([]);
+  const [unidades, setUnidades] = useState<EstUnidade[]>([]);
+  const [alocUnidades, setAlocUnidades] = useState<EstAlocUnidade[]>([]);
   const [movs, setMovs] = useState<EstMov[]>([]);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -375,7 +411,7 @@ export function useEstoque(userId?: string) {
       setLoading(false);
       return;
     }
-    const [i, a, m, ev, cat, resp, sol, dev, def] = await Promise.all([
+    const [i, a, m, ev, cat, resp, sol, dev, def, uni, au] = await Promise.all([
       supabase.from("est_itens").select("*").order("nome"),
       supabase.from("est_alocacoes").select("*").order("data_inicio"),
       supabase.from("est_movimentacoes").select("*").order("created_at", { ascending: false }).limit(1000),
@@ -385,6 +421,8 @@ export function useEstoque(userId?: string) {
       supabase.from("est_solicitantes").select("*").order("nome"),
       supabase.from("est_devolucoes").select("*").order("created_at"),
       supabase.from("est_defeitos").select("*").order("created_at", { ascending: false }),
+      supabase.from("est_unidades").select("*").order("codigo"),
+      supabase.from("est_aloc_unidades").select("*"),
     ]);
     const firstErr = i.error || a.error || m.error || ev.error;
     if (firstErr) {
@@ -409,6 +447,9 @@ export function useEstoque(userId?: string) {
       setSolicitantes(sol.error ? [] : ((sol.data as EstSolicitante[]) || []));
       setDevolucoes(dev.error ? [] : ((dev.data as EstDevolucao[]) || []));
       setDefeitos(def.error ? [] : ((def.data as EstDefeito[]) || []));
+      // Tabelas de código (supabase_comercial_codigos.sql): se ainda não existem, tudo segue sem código.
+      setUnidades(uni.error ? [] : ((uni.data as EstUnidade[]) || []));
+      setAlocUnidades(au.error ? [] : ((au.data as EstAlocUnidade[]) || []));
       // Se a tabela de categorias ainda não existir, cai nas categorias padrão.
       setCatsDb(cat.error ? [] : ((cat.data as { nome: string }[]) || []).map((c) => c.nome));
     }
@@ -431,7 +472,7 @@ export function useEstoque(userId?: string) {
   }
 
   async function salvarItem(
-    dados: Partial<EstItem> & { nome: string },
+    dados: Partial<EstItem> & { nome: string; codigos?: string[] },
     id?: string
   ): Promise<string | null> {
     return rpc("est_salvar_item", { p_id: id ?? null, p_dados: dados });
@@ -460,10 +501,25 @@ export function useEstoque(userId?: string) {
   const editarEvento = (id: string, dados: Record<string, unknown>) =>
     rpc("est_editar_evento", { p_id: id, p_dados: dados });
 
-  const retirar = (a: EstAlocacao) => rpc("est_retirar", { p_id: a.id });
+  const retirar = (a: EstAlocacao, unidades?: string[]) =>
+    rpc("est_retirar", unidades && unidades.length ? { p_id: a.id, p_unidades: unidades } : { p_id: a.id });
 
-  const devolver = (a: EstAlocacao, devolvida: number, defeito: number, extraviada: number, obs: string) =>
-    rpc("est_devolver", { p_id: a.id, p_devolvida: devolvida, p_defeito: defeito, p_extraviada: extraviada, p_obs: obs });
+  const devolver = (
+    a: EstAlocacao,
+    devolvida: number,
+    defeito: number,
+    extraviada: number,
+    obs: string,
+    porCodigo?: { unidade: string; resultado: "ok" | "defeito" | "extraviado" }[]
+  ) =>
+    rpc("est_devolver", {
+      p_id: a.id,
+      p_devolvida: devolvida,
+      p_defeito: defeito,
+      p_extraviada: extraviada,
+      p_obs: obs,
+      ...(porCodigo && porCodigo.length ? { p_unidades: porCodigo } : {}),
+    });
 
   const cancelarReserva = (a: EstAlocacao) => rpc("est_cancelar", { p_id: a.id });
 
@@ -473,6 +529,9 @@ export function useEstoque(userId?: string) {
   // ---- defeitos ----
   const registrarDefeito = (itemId: string, qtd: number, descricao: string) =>
     rpc("est_registrar_defeito", { p_item: itemId, p_qtd: qtd, p_desc: descricao });
+  const defeitoUnidade = (unidadeId: string, descricao: string) =>
+    rpc("est_defeito_unidade", { p_unidade: unidadeId, p_desc: descricao });
+  const baixarUnidade = (unidadeId: string, motivo: string) => rpc("est_baixar_unidade", { p_unidade: unidadeId, p_motivo: motivo });
   const decidirDefeito = (id: string, decisao: "apto" | "descartado", obs: string) =>
     rpc("est_decidir_defeito", { p_id: id, p_decisao: decisao, p_obs: obs });
 
@@ -568,6 +627,10 @@ export function useEstoque(userId?: string) {
     solicitantes,
     devolucoes,
     defeitos,
+    unidades,
+    alocUnidades,
+    defeitoUnidade,
+    baixarUnidade,
     saldos,
     adicionarResponsavel,
     removerResponsavel,
