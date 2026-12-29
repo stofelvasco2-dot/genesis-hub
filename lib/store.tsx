@@ -38,6 +38,7 @@ type StoreContextType = {
   removeStageOwner: (id: string) => Promise<void>;
   addTaskCollaborator: (taskId: string, userId: string, category: string | undefined, modifierId: string) => Promise<void>;
   removeTaskCollaborator: (id: string, taskId: string) => Promise<void>;
+  deleteTask: (id: string) => Promise<boolean>;
   setCollaboratorDone: (id: string, taskId: string, done: boolean, modifierId: string) => Promise<void>;
   setCollaboratorCategoryByUser: (taskId: string, userId: string, category: string) => Promise<void>;
 };
@@ -899,6 +900,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     )));
   };
 
+  /** Apaga a demanda (comentários, histórico e pessoas envolvidas saem junto). */
+  const deleteTask = async (id: string) => {
+    if (!supabase) return false;
+    // .select() confirma que apagou: com RLS bloqueando, o banco não devolve erro.
+    const { data, error } = await supabase.from('tasks').delete().eq('id', id).select('id');
+    if (error || !data?.length) {
+      toast.error('Erro ao apagar demanda: ' + (error?.message ?? 'sem permissão ou já apagada.'));
+      return false;
+    }
+    setTasks(prev => prev.filter(t => t.id !== id));
+    return true;
+  };
+
   const removeTaskCollaborator = async (id: string, taskId: string) => {
     if (!supabase) return;
     const { error } = await supabase.from('task_collaborators').delete().eq('id', id);
@@ -1019,7 +1033,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       isLoaded, addTask, updateTask, addComment, moveTaskStatus, refreshTasks, signOut,
       addOption, removeOption, markNotificationRead, markAllNotificationsRead,
       addStageOwner, removeStageOwner,
-      addTaskCollaborator, removeTaskCollaborator, setCollaboratorDone, setCollaboratorCategoryByUser
+      addTaskCollaborator, removeTaskCollaborator, deleteTask, setCollaboratorDone, setCollaboratorCategoryByUser
     }}>
       {children}
     </StoreContext.Provider>

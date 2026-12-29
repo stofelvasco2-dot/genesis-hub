@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Task, Category, Priority, Department, Status, User } from "@/lib/types";
-import { X, CalendarIcon, Save, Edit2, ExternalLink, MessageSquare, Activity, Users, Plus, Check } from "lucide-react";
+import { Trash2, X, CalendarIcon, Save, Edit2, ExternalLink, MessageSquare, Activity, Users, Plus, Check } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { useStore } from "@/lib/store";
 import { format, parseISO, differenceInDays } from "date-fns";
@@ -35,6 +35,7 @@ export function TaskDetailModal({ task, open, onOpenChange }: TaskDetailModalPro
   const {
     updateTask, currentUser, users, addComment, statuses, categories, priorities, departments,
     addTaskCollaborator, removeTaskCollaborator, setCollaboratorDone, setCollaboratorCategoryByUser,
+    deleteTask,
   } = useStore();
 
   const [isEditing, setIsEditing] = useState(false);
@@ -97,6 +98,16 @@ export function TaskDetailModal({ task, open, onOpenChange }: TaskDetailModalPro
   // de quem já pode editar a task (admin/gestor, responsável ou solicitante).
   const canManageCollaborators = currentUser?.role === "Admin" || currentUser?.role === "Gestor"
     || currentUser?.id === task.assigneeId || currentUser?.id === task.requesterId;
+
+  const canDelete = currentUser?.role === "Admin" || currentUser?.role === "Gestor";
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Apagar a demanda "${task.title}"? Comentários e histórico são apagados junto e não dá para desfazer.`)) return;
+    if (await deleteTask(task.id)) {
+      toast.success("Demanda apagada.");
+      onOpenChange(false);
+    }
+  };
 
   const handleAddCollaborator = async () => {
     if (!newCollaboratorId || !newCollaboratorCategory || !currentUser) return;
@@ -240,6 +251,11 @@ export function TaskDetailModal({ task, open, onOpenChange }: TaskDetailModalPro
           </div>
           
           <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+            {canDelete && (
+              <Button type="button" variant="ghost" onClick={handleDelete} className="h-10 gap-2 font-bold text-red-600 hover:bg-red-500/10 hover:text-red-700 dark:text-red-400">
+                <Trash2 className="w-4 h-4" /> Apagar
+              </Button>
+            )}
             {!isEditing ? (
               <Button onClick={() => setIsEditing(true)} className="bg-white dark:bg-slate-900/60 hover:bg-white/90 text-blue-800 border border-blue-500/20 backdrop-blur-md shadow-sm h-10 gap-2 font-bold px-5 transition-all">
                 <Edit2 className="w-4 h-4" /> Editar

@@ -11,6 +11,7 @@ import { LOGO_URL } from "@/lib/branding";
 const NAV_POR_FERRAMENTA = {
   marketing: [
     { name: "Dashboard", href: "/marketing", icon: LayoutDashboard },
+    { name: "Plano 2027", href: "/marketing/plano", icon: CalendarDays },
     { name: "Kanban", href: "/kanban", icon: KanbanSquare },
     { name: "Todas as Tarefas", href: "/tasks", icon: ListTodo },
   ],
