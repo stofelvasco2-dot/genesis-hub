@@ -1,95 +1,63 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import { PAGINA_HTML, PAGINA_JS } from "./plano-pagina";
 
-export const FRENTES = [
-  { id: "oficial", nome: "Instagram Oficial", perfil: "Instagram Oficial" },
-  { id: "stories", nome: "Stories", perfil: "Instagram Oficial" },
-  { id: "alex", nome: "Perfil do Alex", perfil: "Perfil do Alex" },
-  { id: "detone", nome: "Perfil do Detone", perfil: "Perfil do Detone" },
-  { id: "tropa", nome: "Tropa da Gênesis", perfil: "Tropa da Gênesis" },
-  { id: "anjo", nome: "Anjo da Gênesis", perfil: "Anjo da Gênesis" },
-  { id: "unidades", nome: "Unidades", perfil: "Todas as unidades" },
-] as const;
+/*
+ * Tudo fica em mkt_plano_docs (nome, dados), do mesmo jeito que no artefato:
+ *   conteudos / datas / assuntos / semanas / ano / metas / auditoria  -> arquivos base
+ *   ajuste:<id>  -> edição, conteúdo novo ou remoção feita pela equipe
+ *   check:<id>   -> etapas marcadas
+ */
 
-export const CAMPOS_CURTOS: [string, string][] = [
-  ["horario", "Horário"],
-  ["pilar", "Quadro"],
-  ["formato", "Formato"],
-  ["duracao", "Duração"],
-  ["responsavel", "Responsável"],
-  ["apoio", "Apoio"],
-  ["acompanha", "Acompanha"],
-  ["aprova", "Aprova"],
-  ["perfis", "Perfis (separe com ·)"],
-  ["collab", "Collab"],
-  ["objetivo", "Objetivo"],
-  ["funil", "Funil"],
-  ["kpi", "Indicador"],
-  ["prazo_roteiro", "Prazo do roteiro"],
-  ["prazo_gravacao", "Prazo da gravação/arte"],
-  ["prazo_edicao", "Prazo da edição"],
-  ["prazo_aprovacao", "Prazo da aprovação"],
-  ["prazo_agendamento", "Prazo do agendamento"],
-  ["link", "Link"],
-];
+type Obj = Record<string, unknown>;
 
-export const CAMPOS_LONGOS: [string, string][] = [
-  ["gancho", "Gancho"],
-  ["ideia", "Ideia"],
-  ["roteiro", "Roteiro"],
-  ["producao", "Produção"],
-  ["cta", "Chamada (CTA)"],
-  ["referencia", "Referência"],
-  ["observacao", "Observação"],
-  ["etapas", "Etapas (uma por linha)"],
-];
+const BASES = ["conteudos", "datas", "assuntos", "semanas", "ano", "metas", "auditoria"];
 
-export const STATUS_PADRAO = ["Sugestão", "Em produção", "Aprovado", "Agendado", "Publicado"];
-export const ETAPAS_PADRAO =
-  "Roteiro pronto\nAutorização de imagem\nGravado\nEditado\nAprovado\nAgendado\nPublicado\nMétricas de 7 dias anotadas";
+export type DadosPlano = Record<string, Obj[]>;
 
-export type Conteudo = {
-  id: string;
-  view: string;
-  data: string;
-  dados: Record<string, string>;
-  feitos: string[];
-};
-
-export type Docs = Record<string, Record<string, unknown>[]>;
-
-export const etapasDe = (c: Conteudo) =>
-  String(c.dados.etapas ?? "")
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-export const perfisDe = (c: Conteudo) => String(c.dados.perfis ?? "").split(" · ").filter(Boolean);
-
-/** O conteúdo aparece nesta frente? (collab aparece também no perfil convidado) */
-export function naFrente(c: Conteudo, view: string) {
-  if (c.view === view) return true;
-  if (c.view === "stories") return false;
-  const l = perfisDe(c);
-  if (view === "unidades") return l.some((x) => /^Regional|^Todas as unidades/.test(x));
-  const f = FRENTES.find((x) => x.id === view);
-  return !!f && view !== "stories" && l.includes(f.perfil);
+export async function carregarPlano(): Promise<DadosPlano> {
+  if (!supabase) throw new Error("Supabase não configurado.");
+  const out: DadosPlano = { ajustes: [], checks: [] };
+  for (const b of BASES) out[b] = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await supabase
+      .from("mkt_plano_docs")
+      .select("nome, dados")
+      .order("nome")
+      .range(de, de + 999);
+    if (error)
+      throw new Error(
+        error.code === "42P01" || error.code === "PGRST205"
+          ? "As tabelas do plano ainda não existem. Rode o arquivo supabase_marketing_plano.sql no Supabase."
+          : error.message
+      );
+    for (const { nome, dados } of data ?? []) {
+      const [tipo, ...resto] = String(nome).split(":");
+      const id = resto.join(":");
+      if (tipo === "ajuste") out.ajustes.push({ ...(dados as Obj), id });
+      else if (tipo === "check") out.checks.push({ ...(dados as Obj), id });
+      else out[tipo] = dados as Obj[];
+    }
+    if (!data || data.length < 1000) return out;
+  }
 }
 
-export const concluido = (c: Conteudo) => {
-  const e = etapasDe(c);
-  return c.dados.status === "Publicado" || (e.length > 0 && e.every((x) => c.feitos.includes(x)));
-};
+export async function gravarDoc(nome: string, dados: Obj | null) {
+  if (!supabase) throw new Error("Supabase não configurado.");
+  const q = dados
+    ? supabase.from("mkt_plano_docs").upsert({ nome, dados, updated_at: new Date().toISOString() }).select("nome")
+    : supabase.from("mkt_plano_docs").delete().eq("nome", nome).select("nome");
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  if (dados && !data?.length) throw new Error("Sem permissão.");
+}
 
 /* ---------------- Importação dos arquivos exportados do artefato ---------------- */
 
-type Bruto = Record<string, unknown>;
-
 /** Aceita um JSON (lista) ou um arquivo com um documento {id,data} por linha. */
-function lerLista(texto: string): Bruto[] {
-  let lista: Bruto[];
+function lerLista(texto: string): Obj[] {
+  let lista: Obj[];
   try {
     const j = JSON.parse(texto);
     lista = Array.isArray(j) ? j : (j.rows ?? j.data ?? [j]);
@@ -99,131 +67,98 @@ function lerLista(texto: string): Bruto[] {
       .filter((l) => l.includes("{"))
       .map((l) => JSON.parse(l.slice(l.indexOf("{"))));
   }
-  return lista.map((d) => (d.data && typeof d.data === "object" ? { id: d.id, ...(d.data as Bruto) } : d));
+  return lista.map((d) => (d.data && typeof d.data === "object" ? { id: d.id, ...(d.data as Obj) } : d));
 }
-
-const DOCS = ["datas", "assuntos", "semanas", "ano", "metas", "auditoria"];
 
 export async function importarPlano(arquivos: File[]): Promise<string> {
   if (!supabase) throw new Error("Supabase não configurado.");
-  const porNome: Record<string, Bruto[]> = {};
+  const feito: string[] = [];
+  const partes: [string, Obj[]][] = [];
   for (const f of arquivos) {
-    const nome = ["conteudos", "ajustes", "checks", ...DOCS].find((n) => f.name.toLowerCase().startsWith(n));
-    if (!nome) throw new Error(`Não reconheci o arquivo "${f.name}".`);
-    porNome[nome] = lerLista(await f.text());
-  }
-
-  for (const nome of DOCS) {
-    if (!porNome[nome]) continue;
-    const { error } = await supabase.from("mkt_plano_docs").upsert({ nome, dados: porNome[nome] });
-    if (error) throw new Error(error.message);
-  }
-
-  // conteúdos = base + ajustes da equipe (removidos ficam de fora)
-  const mapa = new Map<string, Bruto>();
-  for (const c of porNome.conteudos ?? []) mapa.set(String(c.id), c);
-  for (const a of porNome.ajustes ?? []) mapa.set(String(a.id), { ...mapa.get(String(a.id)), ...a });
-  const feitos = new Map((porNome.checks ?? []).map((c) => [String(c.id), (c.feitos as string[]) ?? []]));
-
-  const linhas = [...mapa.values()]
-    .filter((c) => !c.removido && /^\d{4}-\d{2}-\d{2}/.test(String(c.data ?? "")))
-    .map((c) => {
-      const { id, view, data, removido, mes, dia, ...resto } = c;
-      void removido;
-      void mes;
-      void dia;
-      return {
-        id: String(id),
-        view: String(view || "oficial"),
-        data: String(data).slice(0, 10),
-        dados: resto,
-        feitos: feitos.get(String(id)) ?? [],
-      };
-    });
-
-  if (linhas.length) {
-    // não sobrescreve o que já foi editado aqui dentro
-    for (let i = 0; i < linhas.length; i += 200) {
-      const { error } = await supabase
-        .from("mkt_plano_conteudos")
-        .upsert(linhas.slice(i, i + 200), { onConflict: "id", ignoreDuplicates: true });
-      if (error) throw new Error(error.message);
+    const arquivo = f.name.toLowerCase();
+    if (arquivo.startsWith("plano2027")) {
+      // arquivo único com tudo: {conteudos, datas, ..., ajustes, checks}
+      partes.push(...(Object.entries(JSON.parse(await f.text())) as [string, Obj[]][]));
+      continue;
     }
+    const nome = [...BASES, "ajustes", "checks"].find((n) => arquivo.startsWith(n));
+    if (!nome) throw new Error(`Não reconheci o arquivo "${f.name}".`);
+    partes.push([nome, lerLista(await f.text())]);
   }
-  return `${linhas.length} conteúdos lidos; ${DOCS.filter((n) => porNome[n]).length} tabelas de apoio gravadas.`;
+  for (const [nome, lista] of partes) {
+    if (![...BASES, "ajustes", "checks"].includes(nome) || !lista.length) continue;
+
+    if (nome === "ajustes" || nome === "checks") {
+      const prefixo = nome === "ajustes" ? "ajuste:" : "check:";
+      const linhas = lista.map(({ id, ...dados }) => ({ nome: prefixo + String(id), dados }));
+      // não sobrescreve o que já foi editado aqui dentro
+      for (let i = 0; i < linhas.length; i += 200) {
+        const { error } = await supabase
+          .from("mkt_plano_docs")
+          .upsert(linhas.slice(i, i + 200), { onConflict: "nome", ignoreDuplicates: true });
+        if (error) throw new Error(error.message);
+      }
+    } else {
+      await gravarDoc(nome, lista as unknown as Obj);
+    }
+    feito.push(`${nome} (${lista.length})`);
+  }
+  return "Importado: " + feito.join(", ");
 }
 
-/* ---------------- Dados ---------------- */
+/* ---------------- Página ---------------- */
 
-export function usePlano() {
-  const [conteudos, setConteudos] = useState<Conteudo[]>([]);
-  const [docs, setDocs] = useState<Docs>({});
-  const [loading, setLoading] = useState(true);
-  const [erro, setErro] = useState<string | null>(null);
+// Faz no iframe o papel que o claude.ai fazia: entrega os dados e salva as alterações.
+const PONTE = `
+(function () {
+  var host = window.parent.gcHost, dados = host.dados, calcs = {}, draws = {};
+  var ler = function (id) {
+    if (calcs[id]) return { status: 'ok', data: calcs[id].fn.apply(null, calcs[id].inputs.map(function (i) { return ler(i).data; })) };
+    return { status: 'ok', data: dados[id] || [] };
+  };
+  var rodar = function (nome) {
+    var d = draws[nome]; if (!d) return;
+    document.querySelectorAll('[data-draw="' + nome + '"]').forEach(function (el) { el.classList.remove('dash-skeleton'); d(el); });
+  };
+  window.dash = {
+    data: ler,
+    calc: function (id, def) { calcs[id] = def; },
+    draw: function (nome, fn) { if (fn) draws[nome] = fn; rodar(nome); }
+  };
+  window.d3 = { max: function (l, f) { return l.length ? Math.max.apply(null, l.map(function (x) { return +f(x); })) : undefined; } };
+  var redesenhar = function () { Object.keys(draws).forEach(rodar); };
+  var salvar = function (path, v) {
+    var p = path.split('/'), tipo = p[2], id = p[3];
+    return host.gravar((tipo === 'checks' ? 'check:' : 'ajuste:') + id, v).then(function () {
+      var l = dados[tipo].filter(function (x) { return x.id !== id; });
+      if (v) l.push(Object.assign({}, v, { id: id }));
+      dados[tipo] = l; redesenhar();
+    });
+  };
+  window.claude = { use: function () { return Promise.resolve({ doc: function (path) { return {
+    set: function (v) { return salvar(path, v); },
+    delete: function () { return salvar(path, null); }
+  }; } }); } };
+  var ro = new ResizeObserver(function () { host.altura(document.getElementById('dash-root').offsetHeight); });
+  ro.observe(document.getElementById('dash-root'));
+})();
+`;
 
-  const refresh = useCallback(async () => {
-    if (!supabase) {
-      setErro("Supabase não configurado.");
-      setLoading(false);
-      return;
-    }
-    const todos: Conteudo[] = [];
-    for (let de = 0; ; de += 1000) {
-      const { data, error } = await supabase
-        .from("mkt_plano_conteudos")
-        .select("id, view, data, dados, feitos")
-        .order("data")
-        .order("id")
-        .range(de, de + 999);
-      if (error) {
-        setErro(
-          error.code === "42P01" || error.code === "PGRST205"
-            ? "As tabelas do plano ainda não existem. Rode o arquivo supabase_marketing_plano.sql no SQL Editor do Supabase."
-            : error.message
-        );
-        setLoading(false);
-        return;
-      }
-      todos.push(...((data as Conteudo[]) ?? []));
-      if (!data || data.length < 1000) break;
-    }
-    const d = await supabase.from("mkt_plano_docs").select("nome, dados");
-    setDocs(Object.fromEntries((d.data ?? []).map((x) => [x.nome, x.dados])));
-    setConteudos(todos);
-    setErro(null);
-    setLoading(false);
-  }, []);
+const TEMA = `
+:root{--color-fg:#0f172a;--color-fg-muted:#64748b;--color-panel:#ffffff;--color-bg:#f8fafc;--color-border-line:#e2e8f0;--color-bad:#dc2626;--cds-chart-grid:#e2e8f0;
+--cds-radius:8px;--cds-pad-md:12px;--cds-pad-lg:16px;--cds-pad-xl:28px;--cds-gap-sm:8px;--cds-gap-md:12px;--cds-gap-lg:20px;
+--cds-font-size-caption:12.5px;--cds-font-size-body:14px;--cds-font-size-heading:16px;--cds-font-size-title:24px;--cds-font-weight-medium:600;
+--cds-dur-slow:.2s;--cds-ease-out:ease-out;--font-anthropic-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-anthropic-serif:ui-serif,Georgia,"Times New Roman",serif;color-scheme:light}
+:root.dark{--color-fg:#e2e8f0;--color-fg-muted:#94a3b8;--color-panel:#0f172a;--color-bg:#111c33;--color-border-line:#26344d;--color-bad:#f87171;--cds-chart-grid:#26344d;color-scheme:dark}
+html,body{margin:0;padding:0;background:transparent;overflow:hidden}
+body{font-size:14px;line-height:1.5}
+#dash-root{padding:2px 2px 16px}
+.dash-select,.gc select{font:inherit;font-size:var(--cds-font-size-caption);color:var(--color-fg);background:var(--color-bg);border:1px solid var(--color-border-line);border-radius:999px;padding:5px 10px;max-width:100%}
+.gc-ed-grid select{border-radius:8px}
+`;
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  async function salvar(c: Conteudo): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    const { error } = await supabase
-      .from("mkt_plano_conteudos")
-      .upsert({ id: c.id, view: c.view, data: c.data, dados: c.dados, feitos: c.feitos, updated_at: new Date().toISOString() });
-    if (error) return error.message;
-    await refresh();
-    return null;
-  }
-
-  async function apagar(id: string): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    const { data, error } = await supabase.from("mkt_plano_conteudos").delete().eq("id", id).select("id");
-    if (error || !data?.length) return error?.message ?? "Sem permissão ou já apagado.";
-    setConteudos((l) => l.filter((c) => c.id !== id));
-    return null;
-  }
-
-  async function marcarEtapa(c: Conteudo, etapa: string, on: boolean): Promise<string | null> {
-    if (!supabase) return "Supabase não configurado.";
-    const feitos = on ? [...new Set([...c.feitos, etapa])] : c.feitos.filter((x) => x !== etapa);
-    setConteudos((l) => l.map((x) => (x.id === c.id ? { ...x, feitos } : x)));
-    const { error } = await supabase.from("mkt_plano_conteudos").update({ feitos }).eq("id", c.id);
-    if (error) await refresh();
-    return error?.message ?? null;
-  }
-
-  return { conteudos, docs, loading, erro, refresh, salvar, apagar, marcarEtapa };
+export function montarPagina(escuro: boolean, podeApagar: boolean) {
+  return `<!doctype html><html lang="pt-BR"${escuro ? ' class="dark"' : ""}><head><meta charset="utf-8"><base target="_blank"><style>${TEMA}${
+    podeApagar ? "" : ".gc-ed-remover{display:none}"
+  }</style></head><body><div id="dash-root">${PAGINA_HTML}</div><script>${PONTE}</script><script>${PAGINA_JS}</script></body></html>`;
 }
